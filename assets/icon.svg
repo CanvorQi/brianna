@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+<defs><linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#fbe3e2"/><stop offset="1" stop-color="#f3bfc6"/></linearGradient>
+<linearGradient id="heart" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#f9a257"/><stop offset="1" stop-color="#ea7029"/></linearGradient></defs>
+<rect width="512" height="512" fill="url(#bg)"/>
+<ellipse cx="256" cy="462" rx="130" ry="15" fill="#d98d99" opacity=".55"/>
+<g fill="#4d3b43"><rect x="232" y="50" width="48" height="60" rx="13" transform="rotate(0.00 256 256)"/><rect x="232" y="50" width="48" height="60" rx="13" transform="rotate(25.71 256 256)"/><rect x="232" y="50" width="48" height="60" rx="13" transform="rotate(51.43 256 256)"/><rect x="232" y="50" width="48" height="60" rx="13" transform="rotate(77.14 256 256)"/><rect x="232" y="50" width="48" height="60" rx="13" transform="rotate(102.86 256 256)"/><rect x="232" y="50" width="48" height="60" rx="13" transform="rotate(128.57 256 256)"/><rect x="232" y="50" width="48" height="60" rx="13" transform="rotate(154.29 256 256)"/><rect x="232" y="50" width="48" height="60" rx="13" transform="rotate(180.00 256 256)"/><rect x="232" y="50" width="48" height="60" rx="13" transform="rotate(205.71 256 256)"/><rect x="232" y="50" width="48" height="60" rx="13" transform="rotate(231.43 256 256)"/><rect x="232" y="50" width="48" height="60" rx="13" transform="rotate(257.14 256 256)"/><rect x="232" y="50" width="48" height="60" rx="13" transform="rotate(282.86 256 256)"/><rect x="232" y="50" width="48" height="60" rx="13" transform="rotate(308.57 256 256)"/><rect x="232" y="50" width="48" height="60" rx="13" transform="rotate(334.29 256 256)"/><circle cx="256" cy="256" r="186"/></g>
+<circle cx="256" cy="256" r="160" fill="#66525b"/>
+<circle cx="256" cy="256" r="140" fill="#fff3dc"/>
+<g fill="#dcb98c"><circle cx="304.6" cy="155.1" r="13"/><circle cx="365.2" cy="231.1" r="13"/><circle cx="343.6" cy="325.8" r="13"/><circle cx="256.0" cy="368.0" r="13"/><circle cx="168.4" cy="325.8" r="13"/><circle cx="146.8" cy="231.1" r="13"/><circle cx="207.4" cy="155.1" r="13"/></g>
+<path d="M256 334C216 304 174 270 174 228C174 200 195 180 219 180C235 180 248 188 256 202C264 188 277 180 293 180C317 180 338 200 338 228C338 270 296 304 256 334Z" fill="url(#heart)" stroke="#fff" stroke-width="10" stroke-linejoin="round"/>
+<path d="M200 226C200 212 208 205 219 204" fill="none" stroke="#ffe0bf" stroke-width="10" stroke-linecap="round"/>
+</svg>

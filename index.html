@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>Brianna</title>
+<meta name="description" content="Brianna: Ashley Games'ten makine yapma ve tasarım oyunu.">
+<meta name="theme-color" content="#fefdfb">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="assets/icon-192.png">
+<link rel="preload" href="assets/logo.png" as="image">
+<link rel="preload" href="assets/Sora-Light.ttf" as="font" type="font/ttf" crossorigin>
+<link rel="stylesheet" href="style.css">
+</head>
+<body data-screen="splash">
+<canvas id="view" aria-label="Oyun alanı"></canvas>
+
+<div id="splash" role="img" aria-label="Ashley Games">
+  <div class="splash-air"></div>
+  <div class="splash-stage">
+    <div class="splash-burst"></div>
+    <div class="splash-ring"></div>
+    <img src="assets/logo.png" alt="" hidden>
+    <b class="piece heart" style="--l:291;--r:578"></b>
+    <b class="piece letter" style="--l:645;--r:845;--i:0"></b>
+    <b class="piece letter" style="--l:853;--r:995;--i:1"></b>
+    <b class="piece letter" style="--l:1015;--r:1178;--i:2"></b>
+    <b class="piece letter" style="--l:1202;--r:1261;--i:3"></b>
+    <b class="piece letter" style="--l:1277;--r:1439;--i:4"></b>
+    <b class="piece letter" style="--l:1443;--r:1622;--i:5"></b>
+    <div class="splash-shine"></div>
+    <p class="splash-games" aria-hidden="true"><span>G</span><span>a</span><span>m</span><span>e</span><span>s</span></p>
+    <svg class="splash-wipe" viewBox="0 0 1920 1080" aria-hidden="true"><path d="M385 450A91 91 0 0 1 567 450L575 641L385 632A91 91 0 0 1 385 450Z"/></svg>
+  </div>
+</div>
+
+<main id="menu">
+  <h1 aria-label="Brianna"></h1>
+  <div class="menu-buttons">
+    <button id="start" class="btn green">Başla</button>
+    <button id="menu-help" class="btn cream">Kontroller</button>
+  </div>
+</main>
+
+<div id="hud">
+  <div id="toast" role="status"></div>
+  <div id="speed"></div>
+  <div class="corner">
+    <button id="open-pause" class="btn">Menü</button>
+    <button id="open-garage" class="btn">Makinelerim</button>
+    <button id="run" class="btn green">Çalıştır</button>
+  </div>
+  <div id="context" role="toolbar" aria-label="Araç seçenekleri" hidden></div>
+  <nav id="tools" aria-label="Parçalar ve araçlar"></nav>
+  <aside id="motor" aria-label="Parça ayarları" hidden>
+    <header><h2>Motor</h2><button id="close-motor" class="btn small">Kapat</button></header>
+    <div id="sliders"></div>
+    <div id="controls" class="chips" role="group" aria-label="Hangi tuşlar çalıştırsın"></div>
+    <div id="switches" class="chips"></div>
+  </aside>
+  <p id="keys"></p>
+  <div id="stick" aria-hidden="true"><i></i></div>
+  <div id="pad"></div>
+</div>
+
+<dialog id="pause">
+  <h2>Brianna</h2>
+  <button id="resume" class="btn green">Devam et</button>
+  <div id="machine-actions">
+    <p>Örnek makineler</p>
+    <div id="samples" class="chips"></div>
+    <button id="clear" class="btn orange">Hepsini sil</button>
+  </div>
+  <dl class="for-keys">
+    <dt>1–9, 0</dt><dd>Parça seç</dd>
+    <dt>Sol tık</dt><dd>Parçayı yerleştir</dd>
+    <dt>R</dt><dd>Parçayı döndür</dd>
+    <dt>Sağ tık veya X</dt><dd>Sil</dd>
+    <dt>V</dt><dd>Seç (Shift ile birden fazla)</dd>
+    <dt>C, G, Delete</dt><dd>Seçileni kopyala, taşı, sil</dd>
+    <dt>M</dt><dd>Kopyayı aynala</dd>
+    <dt>B</dt><dd>Boya</dd>
+    <dt>Ctrl + Z / Y</dt><dd>Geri al, yinele</dd>
+    <dt>Fareyi sürükle</dt><dd>Etrafa bak (sağ tuşla kaydır)</dd>
+    <dt>Tekerlek</dt><dd>Yakınlaş, uzaklaş</dd>
+    <dt>Boşluk</dt><dd>Çalıştır, durdur</dd>
+    <dt>WASD, QE, RF, TG</dt><dd>Çalışırken makineyi kullan</dd>
+  </dl>
+  <dl class="for-touch">
+    <dt>Dokun</dt><dd>Parçayı yerleştir</dd>
+    <dt>Döndür</dt><dd>Sonraki parçanın yönü</dd>
+    <dt>Seç</dt><dd>Kopyala, taşı, boya, ayarla</dd>
+    <dt>Ekranı sürükle</dt><dd>Etrafa bak</dd>
+    <dt>İki parmak</dt><dd>Yakınlaş, kaydır</dd>
+    <dt>Sol çubuk</dt><dd>Çalışırken makineyi sür</dd>
+  </dl>
+  <button id="to-menu" class="btn blue">Ana menüye dön</button>
+</dialog>
+
+<dialog id="garage">
+  <h2>Makinelerim</h2>
+  <form id="save-form">
+    <input id="save-name" maxlength="40" required placeholder="Makinene bir ad ver" aria-label="Makine adı" autocomplete="off">
+    <button id="save" class="btn green">Kaydet</button>
+  </form>
+  <p id="garage-note" role="status"></p>
+  <ul id="machines"></ul>
+  <button id="close-garage" class="btn">Kapat</button>
+</dialog>
+
+<div id="wipe" aria-hidden="true"></div>
+<div id="error" role="alert" hidden></div>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>

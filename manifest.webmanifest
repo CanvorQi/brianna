@@ -1,0 +1,16 @@
+{
+  "name": "Brianna",
+  "short_name": "Brianna",
+  "description": "Ashley Games'ten makine yapma ve tasarım oyunu.",
+  "lang": "tr",
+  "start_url": "./",
+  "scope": "./",
+  "display": "fullscreen",
+  "background_color": "#fefdfb",
+  "theme_color": "#fefdfb",
+  "icons": [
+    { "src": "assets/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "assets/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "assets/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

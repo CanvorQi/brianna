@@ -1,0 +1,117 @@
+// What each part looks like. Shapes are modelled in cell units with +Y along the part's direction.
+import { mmul, qmul, trs, quatUpForward, axisX, axisY, axisZ, sub, QID } from './math.js';
+import { prepareMaterial } from './render.js';
+import { CELL, COLORS, DIRS, PARTS, cellsOf, axisOf } from './machine.js';
+import { AXIS_QUAT, centreOf } from './sim.js';
+
+const mat = (c, s, extra) => prepareMaterial({ c, s, r: 0.5, g: 0.45, h: 0.2, ...extra });
+const M = {
+  block: mat([0.66, 0.79, 0.9], [0.46, 0.57, 0.76]), blockHole: mat([0.42, 0.55, 0.72], [0.3, 0.4, 0.58]),
+  beam: mat([0.96, 0.8, 0.5], [0.82, 0.58, 0.38]), beamHole: mat([0.78, 0.56, 0.3], [0.6, 0.4, 0.26]),
+  motor: mat([0.93, 0.63, 0.66], [0.75, 0.42, 0.52]), band: mat([0.76, 0.42, 0.48], [0.56, 0.3, 0.4]),
+  metal: mat([0.86, 0.84, 0.82], [0.6, 0.58, 0.64], { g: 0.75 }), shaft: mat([0.94, 0.56, 0.3], [0.74, 0.38, 0.26]),
+  servo: mat([0.55, 0.82, 0.74], [0.36, 0.6, 0.6]), servoBand: mat([0.36, 0.64, 0.58], [0.26, 0.46, 0.48]),
+  piston: mat([0.72, 0.7, 0.88], [0.5, 0.46, 0.7]), pistonBand: mat([0.52, 0.48, 0.72], [0.38, 0.33, 0.55]),
+  gear: mat([0.98, 0.72, 0.42], [0.8, 0.5, 0.36]), gearHole: mat([0.78, 0.5, 0.28], [0.58, 0.35, 0.24]),
+  lock: mat([0.8, 0.74, 0.68], [0.6, 0.52, 0.54]), lockHole: mat([0.44, 0.36, 0.36], [0.3, 0.24, 0.27]),
+  coil: mat([0.93, 0.45, 0.45], [0.7, 0.28, 0.36], { g: 0.7 }), ball: mat([0.97, 0.6, 0.42], [0.8, 0.4, 0.38], { g: 0.7 }), ballBand: mat([1, 0.95, 0.86], [0.8, 0.7, 0.68]),
+  tyre: mat([0.36, 0.31, 0.34], [0.22, 0.18, 0.25], { g: 0.2 }), hub: mat([0.99, 0.94, 0.84], [0.78, 0.66, 0.62]),
+};
+// Which materials paint replaces: the main surface and its darker detail.
+const TINTED = { block: [M.block, M.blockHole], servo: [M.servo, M.servoBand], piston: [M.piston, M.pistonBand], spring: [M.coil], ball: [M.ball, M.ballBand],
+  gear: [M.gear, M.gearHole], bigGear: [M.gear, M.gearHole], lock: [M.lock, M.lockHole], beam: [M.beam, M.beamHole], motor: [M.motor, M.band], axle: [M.metal], wheel: [M.hub] };
+const PAINT = COLORS.map(({ rgb }) => [1, 0.72].map((k) => mat(rgb.map((v) => v * k), rgb.map((v, i) => v * k * [0.76, 0.7, 0.82][i]))));
+export const GHOST = {
+  ok: mat([0.55, 0.85, 0.5, 0.55], [0.4, 0.68, 0.42]), bad: mat([0.95, 0.35, 0.3, 0.55], [0.75, 0.25, 0.25]),
+  select: mat([1, 0.85, 0.35, 0.35], [0.95, 0.7, 0.3]),
+};
+
+const at = (mesh, material, size, pos = [0, 0, 0], quat = QID) => ({ mesh, material, matrix: trs(pos, quat, size) });
+const SIDE = [axisZ(90), axisX(90)];
+const hole = (material, y, quat) => at('cylinder', material, [0.44, 0.5, 0.44], [0, y, 0], quat);
+const around = (n, fn) => Array.from({ length: n }, (_, i) => fn(i / n * 360, i / n * Math.PI * 2));
+
+// `ghost` is how many of the leading shapes are enough for a preview.
+const SHAPES = {
+  block: { ghost: 1, items: [at('block', M.block, [0.985, 0.985, 0.985]), ...[QID, ...SIDE].map((q) => hole(M.blockHole, 0, q))] },
+  beam: {
+    ghost: 1, items: [at('beam', M.beam, [0.985, 0.996, 0.985]), at('cylinder', M.beamHole, [0.44, 2, 0.44]),
+      ...[-1.5, -0.5, 0.5, 1.5].flatMap((y) => SIDE.map((q) => hole(M.beamHole, y, q)))],
+  },
+  motor: {
+    ghost: 2, items: [at('block', M.motor, [0.985, 0.84, 0.985], [0, -0.075, 0]), at('cylinder', M.shaft, [0.34, 0.12, 0.34], [0, 0.38, 0]),
+      at('cylinder', M.metal, [0.72, 0.04, 0.72], [0, 0.36, 0]), ...[-0.28, -0.08, 0.12].map((y) => at('cube', M.band, [1, 0.07, 1], [0, y, 0]))],
+  },
+  servo: {
+    ghost: 1, items: [at('block', M.servo, [0.985, 0.88, 0.985], [0, -0.055, 0]), at('cube', M.servoBand, [1, 0.16, 1], [0, -0.05, 0]),
+      at('cylinder', M.metal, [0.8, 0.03, 0.8], [0, 0.4, 0]), at('cube', M.shaft, [0.62, 0.11, 0.2], [0, 0.44, 0]), at('cylinder', M.shaft, [0.3, 0.06, 0.3], [0, 0.44, 0])],
+  },
+  // slide: the share of a piston's travel this shape follows; stretch: it spans the gap instead.
+  piston: {
+    ghost: 1, items: [at('block', M.piston, [0.985, 1.76, 0.985], [0, -0.11, 0]), ...[-0.75, 0.55].map((y) => at('cube', M.pistonBand, [1.01, 0.14, 1.01], [0, y, 0])),
+      ...[0.62, 0.48, 0.34].map((d, i) => ({ ...at('cylinder', M.metal, [d, 0.82, d], [0, -0.04, 0]), slide: (i + 1) / 3 })),
+      { ...at('block', M.pistonBand, [0.9, 0.18, 0.9], [0, 0.9, 0]), slide: 1 }],
+  },
+  spring: {
+    ghost: 3, items: [at('block', M.metal, [0.985, 0.22, 0.985], [0, -0.88, 0]), { ...at('block', M.metal, [0.985, 0.18, 0.985], [0, 0.9, 0]), slide: 1 },
+      { ...at('coil', M.coil, [1, 1.6, 1], [0, 0.01, 0]), stretch: true }],
+  },
+  lock: {
+    ghost: 1, items: [at('block', M.lock, [0.985, 0.985, 0.985]),
+      ...[QID, ...SIDE].flatMap((q) => [[0.42, 1.0, 0.14], [0.14, 1.0, 0.42]].map((s) => at('cube', M.lockHole, s, [0, 0, 0], q)))],
+  },
+  ball: { ghost: 1, items: [at('sphere', M.ball, [0.94, 0.94, 0.94]), at('cylinder', M.ballBand, [0.95, 0.06, 0.95])] },
+  gear: { ghost: 1, items: [at('gear', M.gear, [1, 0.8, 1]), at('cylinder', M.shaft, [0.36, 0.49, 0.36])] },
+  bigGear: {
+    ghost: 1, items: [at('bigGear', M.gear, [1, 0.7, 1]), at('cylinder', M.gear, [0.8, 0.44, 0.8]), at('cylinder', M.shaft, [0.36, 0.49, 0.36]),
+      ...around(6, (_, a) => at('cylinder', M.gearHole, [0.5, 0.36, 0.5], [Math.cos(a) * 0.86, 0, Math.sin(a) * 0.86]))],
+  },
+  axle: { ghost: 2, items: [at('cube', M.metal, [0.32, 1, 0.12]), at('cube', M.metal, [0.12, 1, 0.32]), at('cylinder', M.shaft, [0.42, 0.06, 0.42])] },
+  wheel: {
+    ghost: 1, items: [at('tyre', M.tyre, [2.84, 0.86, 2.84]), at('cylinder', M.hub, [1.75, 0.45, 1.75]), at('cylinder', M.shaft, [0.46, 0.49, 0.46]),
+      ...around(5, (_, a) => at('cylinder', M.tyre, [0.34, 0.46, 0.34], [Math.cos(a) * 0.55, 0, Math.sin(a) * 0.55])),
+      ...around(16, (deg, a) => at('cube', M.tyre, [0.1, 0.7, 0.26], [Math.cos(a) * 1.4, 0, Math.sin(a) * 1.4], axisY(-deg)))],
+  },
+};
+
+// Neighbouring gears sit half a tooth apart so that teeth meet gaps, wherever on the grid they are.
+function halfTooth(part) {
+  const radius = PARTS[part.type].radius;
+  if (!radius) return 0;
+  const a = axisOf(part.dir), odd = (part.cell[(a + 1) % 3] + part.cell[(a + 2) % 3]) & 1;
+  return odd !== (radius > 1 ? 1 : 0) ? 180 / (radius * 16) : 0;
+}
+const cache = new Map();
+function shapes(part) {
+  const tooth = halfTooth(part), key = [part.type, part.dir, part.color, tooth].join();
+  if (!cache.has(key)) {
+    const d = DIRS[part.dir], face = quatUpForward(d, d[2] ? [0, 1, 0] : [0, 0, 1]), turn = trs([0, 0, 0], qmul(face, axisY(tooth)), [CELL, CELL, CELL]);
+    cache.set(key, SHAPES[part.type].items.map((i) => ({
+      ...i, matrix: mmul(turn, i.matrix), up: d, material: PAINT[part.color]?.[TINTED[part.type].indexOf(i.material)] ?? i.material,
+    })));
+  }
+  return cache.get(key);
+}
+function slid(shape, value) {
+  if (!value || !(shape.slide || shape.stretch)) return shape.matrix;
+  const m = [...shape.matrix], share = shape.stretch ? 0.5 : shape.slide;
+  if (shape.stretch) { const grow = 1 + value / Math.hypot(m[3], m[4], m[5]); for (const i of [3, 4, 5]) m[i] *= grow; }
+  for (let i = 0; i < 3; i++) m[9 + i] += shape.up[i] * value * share;
+  return m;
+}
+
+const ONE = [1, 1, 1];
+export function drawPart(renderer, part, body = null, slide = 0) {
+  const c = centreOf(part);
+  const base = body ? mmul(trs(body.pos, body.quat, ONE), trs(sub(c, body.origin), QID, ONE)) : trs(c, QID, ONE);
+  for (const s of shapes(part)) renderer.push(s.mesh, mmul(base, slid(s, slide)), s.material);
+}
+export function drawGhost(renderer, part, material) {
+  const base = trs(centreOf(part), QID, ONE);
+  for (const s of shapes(part).slice(0, SHAPES[part.type].ghost)) renderer.push(s.mesh, mmul(base, s.matrix), material);
+}
+export function drawHighlight(renderer, part, material) {
+  const cells = cellsOf(part), size = [0, 1, 2].map((i) => (Math.max(...cells.map((c) => c[i])) - Math.min(...cells.map((c) => c[i])) + 1.12) * CELL);
+  if (part.type === 'wheel' || part.type === 'bigGear') renderer.push('tyre', trs(centreOf(part), AXIS_QUAT[part.dir >> 1], [3.1 * CELL, 1.12 * CELL, 3.1 * CELL]), material);
+  else renderer.push('cube', trs(centreOf(part), QID, size), material);
+}
