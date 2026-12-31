@@ -2,7 +2,7 @@
 import { mmul, qmul, trs, quatUpForward, axisX, axisY, axisZ, sub, cross, norm, rotate, QID } from './math.js';
 import { prepareMaterial } from './render.js';
 import { CELL, COLORS, DIRS, PARTS, cellsOf, axisOf, isLego } from './machine.js';
-import { AXIS_QUAT, centreOf, legoQuat } from './sim.js';
+import { AXIS_QUAT, centreOf, legoQuat, yawQuat } from './sim.js';
 import { LEGO_COLORS, readMeshes } from './lego.js';
 
 const mat = (c, s, extra) => prepareMaterial({ c, s, r: 0.5, g: 0.45, h: 0.2, ...extra });
@@ -17,14 +17,24 @@ const M = {
   lock: mat([0.8, 0.74, 0.68], [0.6, 0.52, 0.54]), lockHole: mat([0.44, 0.36, 0.36], [0.3, 0.24, 0.27]),
   steering: mat([0.6, 0.74, 0.95], [0.4, 0.52, 0.78]), steeringBand: mat([0.4, 0.54, 0.8], [0.28, 0.38, 0.62]),
   shock: mat([0.98, 0.8, 0.36], [0.82, 0.58, 0.28], { g: 0.7 }),
-  plain: mat([0.66, 0.79, 0.9], [0.46, 0.57, 0.76]), plainLong: mat([0.95, 0.72, 0.6], [0.76, 0.5, 0.48]), plank: mat([0.96, 0.8, 0.5], [0.82, 0.58, 0.38]),
   coil: mat([0.93, 0.45, 0.45], [0.7, 0.28, 0.36], { g: 0.7 }), ball: mat([0.97, 0.6, 0.42], [0.8, 0.4, 0.38], { g: 0.7 }), ballBand: mat([1, 0.95, 0.86], [0.8, 0.7, 0.68]),
   tyre: mat([0.36, 0.31, 0.34], [0.22, 0.18, 0.25], { g: 0.2 }), hub: mat([0.99, 0.94, 0.84], [0.78, 0.66, 0.62]),
 };
 // Which materials paint replaces: the main surface and its darker detail.
-const TINTED = { cube: [M.plain], longBlock: [M.plainLong], plank: [M.plank], block: [M.block, M.blockHole], servo: [M.servo, M.servoBand], piston: [M.piston, M.pistonBand], spring: [M.coil], steering: [M.steering, M.steeringBand], shock: [M.shock], ball: [M.ball, M.ballBand],
+const TINTED = { block: [M.block, M.blockHole], servo: [M.servo, M.servoBand], piston: [M.piston, M.pistonBand], spring: [M.coil], steering: [M.steering, M.steeringBand], shock: [M.shock], ball: [M.ball, M.ballBand],
   gear: [M.gear, M.gearHole], bigGear: [M.gear, M.gearHole], lock: [M.lock, M.lockHole], beam: [M.beam, M.beamHole], motor: [M.motor, M.band], axle: [M.metal], wheel: [M.hub] };
 const PAINT = COLORS.map(({ rgb }) => [1, 0.72].map((k) => mat(rgb.map((v) => v * k), rgb.map((v, i) => v * k * [0.76, 0.7, 0.82][i]))));
+// Plain blocks: own colours when made of wood, and how each material changes a colour.
+const PLAIN = { cube: [0.66, 0.79, 0.9], longBlock: [0.95, 0.72, 0.6], plank: [0.96, 0.8, 0.5], cylinder: [0.72, 0.82, 0.6], ramp: [0.93, 0.65, 0.68], roof: [0.94, 0.56, 0.44], arch: [0.8, 0.74, 0.9], domino: [0.45, 0.76, 0.76] };
+const LOOKS = {
+  wood: { extra: {} }, stone: { rgb: [0.62, 0.6, 0.6], mix: 0.55, extra: { r: 0.95, g: 0.05, h: 0.05 } },
+  ice: { rgb: [0.72, 0.9, 0.99], mix: 0.45, alpha: 0.62, extra: { r: 0.35, g: 0.95, h: 0.45 } }, rubber: { rgb: [0.27, 0.25, 0.3], mix: 0.4, extra: { r: 0.95, g: 0.12, h: 0.06 } },
+};
+function plainMaterial({ type, color, material = 'wood' }) {
+  const { rgb, mix, alpha = 1, extra } = LOOKS[material], own = COLORS[color]?.rgb;
+  const c = !rgb ? own ?? PLAIN[type] : own ? own.map((v, i) => v + (rgb[i] - v) * mix) : rgb;
+  return mat([...c, alpha], c.map((v, i) => v * [0.76, 0.7, 0.82][i]), extra);
+}
 export const GHOST = {
   ok: mat([0.55, 0.85, 0.5, 0.55], [0.4, 0.68, 0.42]), bad: mat([0.95, 0.35, 0.3, 0.55], [0.75, 0.25, 0.25]),
   select: mat([1, 0.85, 0.35, 0.35], [0.95, 0.7, 0.3]),
@@ -37,9 +47,14 @@ const around = (n, fn) => Array.from({ length: n }, (_, i) => fn(i / n * 360, i 
 
 // `ghost` is how many of the leading shapes are enough for a preview.
 const SHAPES = {
-  cube: { ghost: 1, items: [at('block', M.plain, [0.99, 0.99, 0.99])] },
-  longBlock: { ghost: 1, items: [at('block', M.plainLong, [0.99, 1.99, 0.99])] },
-  plank: { ghost: 1, items: [at('beam', M.plank, [0.99, 0.998, 0.99])] },
+  cube: { ghost: 1, items: [at('block', null, [0.99, 0.99, 0.99])] },
+  longBlock: { ghost: 1, items: [at('block', null, [0.99, 1.99, 0.99])] },
+  plank: { ghost: 1, items: [at('beam', null, [0.99, 0.998, 0.99])] },
+  cylinder: { ghost: 1, items: [at('cylinder', null, [0.99, 0.996, 0.99])] },
+  ramp: { ghost: 1, items: [at('ramp', null, [0.99, 0.996, 0.996])] },
+  roof: { ghost: 1, items: [at('roof', null, [0.99, 0.996, 0.996])] },
+  arch: { ghost: 1, items: [at('arch', null, [0.99, 0.996, 0.998])] },
+  domino: { ghost: 1, items: [at('block', null, [0.9, 1.99, 0.25])] },
   block: { ghost: 1, items: [at('block', M.block, [0.985, 0.985, 0.985]), ...[QID, ...SIDE].map((q) => hole(M.blockHole, 0, q))] },
   beam: {
     ghost: 1, items: [at('beam', M.beam, [0.985, 0.996, 0.985]), at('cylinder', M.beamHole, [0.44, 2, 0.44]),
@@ -145,11 +160,11 @@ function shapes(part) {
     if (!cache.has(key)) cache.set(key, legoShapes(part));
     return cache.get(key);
   }
-  const tooth = halfTooth(part), key = [part.type, part.dir, part.color, tooth].join();
+  const tooth = halfTooth(part), key = [part.type, part.dir, part.color, part.material, tooth].join(), { loose, yaw } = PARTS[part.type];
   if (!cache.has(key)) {
-    const d = DIRS[part.dir], face = quatUpForward(d, d[2] ? [0, 1, 0] : [0, 0, 1]), turn = trs([0, 0, 0], qmul(face, axisY(tooth)), [CELL, CELL, CELL]);
+    const d = DIRS[part.dir], plain = loose && plainMaterial(part), face = yaw ? yawQuat(part) : quatUpForward(d, d[2] ? [0, 1, 0] : [0, 0, 1]), turn = trs([0, 0, 0], qmul(face, axisY(tooth)), [CELL, CELL, CELL]);
     cache.set(key, SHAPES[part.type].items.map((i) => ({
-      ...i, matrix: mmul(turn, i.matrix), up: d, material: PAINT[part.color]?.[TINTED[part.type].indexOf(i.material)] ?? i.material,
+      ...i, matrix: mmul(turn, i.matrix), up: d, material: plain || (PAINT[part.color]?.[TINTED[part.type].indexOf(i.material)] ?? i.material),
     })));
   }
   return cache.get(key);
@@ -165,7 +180,7 @@ function slid(shape, value) {
 const ONE = [1, 1, 1];
 export function drawPart(renderer, part, body = null, slide = 0) {
   const c = centreOf(part);
-  const base = body ? mmul(trs(body.pos, body.quat, ONE), trs(sub(c, body.origin), QID, ONE)) : trs(c, QID, ONE);
+  const base = body ? mmul(trs(body.pos, body.quat, ONE), trs(sub(c, body.origin), QID, body.size ? [body.size, body.size, body.size] : ONE)) : trs(c, QID, ONE);
   for (const s of shapes(part)) renderer.push(s.mesh, mmul(base, slid(s, slide)), s.material);
 }
 export function drawGhost(renderer, part, material) {

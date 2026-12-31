@@ -5,7 +5,7 @@ const PREFIX = 'brianna-';
 const CACHE = PREFIX + 'v1';
 const FILES = [
   './', 'index.html', 'style.css', 'manifest.webmanifest',
-  'js/main.js', 'js/math.js', 'js/render.js', 'js/machine.js', 'js/sim.js', 'js/stage.js', 'js/draw.js', 'js/garage.js', 'js/samples.js', 'js/lego.js', 'js/splash.js',
+  'js/main.js', 'js/math.js', 'js/render.js', 'js/machine.js', 'js/sim.js', 'js/stage.js', 'js/draw.js', 'js/garage.js', 'js/samples.js', 'js/lego.js', 'js/splash.js', 'js/knock.js',
   'vendor/rapier.mjs',
   'assets/logo.png', 'assets/icon.svg', 'assets/icon-192.png', 'assets/icon-512.png', 'assets/Sora-Light.ttf', 'assets/lego.bin', 'assets/lego-authors.txt',
 ];

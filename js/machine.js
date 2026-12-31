@@ -28,6 +28,12 @@ export const PARTS = {
   cube: { name: 'Küp', mass: 1, loose: true },
   longBlock: { name: 'Uzun blok', mass: 2, length: 2, loose: true },
   plank: { name: 'Tahta', mass: 4, length: 4, loose: true },
+  cylinder: { name: 'Silindir', mass: 1.57, length: 2, up: true, loose: true },
+  // yaw: always stands upright, `dir` is the way it faces along the ground. A ramp runs down that way.
+  ramp: { name: 'Rampa', mass: 1, length: 2, yaw: true, loose: true },
+  roof: { name: 'Çatı', mass: 1, length: 2, yaw: true, both: true, loose: true },
+  arch: { name: 'Kemer', mass: 5.06, yaw: true, both: true, loose: true },
+  domino: { name: 'Domino', mass: 0.45, yaw: true, both: true, loose: true },
   ...LEGO,
 };
 export const isLego = (part) => !!PARTS[part.type].lego;
@@ -67,6 +73,11 @@ export const SETTINGS = {
 };
 SETTINGS.t22169 = SETTINGS.motor;
 SETTINGS.t99498 = { ...SETTINGS.servo, sliders: { ...SETTINGS.servo.sliders, angle: ['Açı', 10, 90, 5, 45, (v) => `±${v}°`] } }; // the real one stops at 90 too
+// What plain blocks can be made of; wood is what a block without `material` is.
+export const MATERIALS = {
+  wood: { name: 'Ahşap', density: 1, friction: 0.6, bounce: 0 }, stone: { name: 'Taş', density: 3, friction: 0.75, bounce: 0 },
+  ice: { name: 'Buz', density: 0.9, friction: 0.03, bounce: 0 }, rubber: { name: 'Lastik', density: 1.1, friction: 1.2, bounce: 0.75 },
+};
 export const SPRING_TRAVEL = [-0.7 * CELL, 0.4 * CELL];
 
 // Paint colours. Saves store the position in this list, so only ever add to the end.
@@ -155,6 +166,8 @@ function gearGap(a, b) {
 export function cellsOf(part) {
   if (isLego(part)) return unitsOf(part).map((u) => u.cell);
   const { length, radius } = PARTS[part.type];
+  if (part.type === 'domino') return [part.cell, plus(part.cell, DIRS[2])];
+  if (part.type === 'arch') return [0, 1, 2, 3].flatMap((i) => [0, 1].filter((y) => y || i % 3 === 0).map((y) => plus(plus(part.cell, DIRS[part.dir], i), DIRS[2], y)));
   if (length) return Array.from({ length }, (_, i) => plus(part.cell, DIRS[part.dir], i));
   if (part.type === 'wheel' || radius > 1) {
     const a = axisOf(part.dir), out = [];
@@ -244,13 +257,14 @@ export class Machine {
     if (!Array.isArray(list)) return null;
     return list.filter((p) => p && Object.hasOwn(PARTS, p.type) && Array.isArray(p.cell) && p.cell.length === 3 && p.cell.every(PARTS[p.type].lego ? Number.isFinite : Number.isInteger) && Number.isInteger(p.dir) && DIRS[p.dir])
       .map((p) => ({
-        type: p.type, cell: PARTS[p.type].lego ? p.cell.map(tidy) : [...p.cell], dir: PARTS[p.type].upright ? 2 : p.dir,
+        type: p.type, cell: PARTS[p.type].lego ? p.cell.map(tidy) : [...p.cell], dir: PARTS[p.type].upright ? 2 : PARTS[p.type].yaw && axisOf(p.dir) === 1 ? 4 : p.dir,
+        ...(PARTS[p.type].loose && Object.hasOwn(MATERIALS, p.material) && p.material !== 'wood' && { material: p.material }),
         ...(Number.isInteger(p.color) && COLORS[p.color] && { color: p.color }),
         ...(PARTS[p.type].lego && [1, 2, 3].includes(p.spin) && { spin: p.spin }),
         ...settingsOf(p),
       }));
   }
-  serialize() { return JSON.stringify(this.parts.map((p) => ({ type: p.type, cell: p.cell, dir: p.dir, ...(p.spin && { spin: p.spin }), ...(p.color !== undefined && { color: p.color }), ...settingsOf(p) }))); }
+  serialize() { return JSON.stringify(this.parts.map((p) => ({ type: p.type, cell: p.cell, dir: p.dir, ...(p.spin && { spin: p.spin }), ...(p.material && { material: p.material }), ...(p.color !== undefined && { color: p.color }), ...settingsOf(p) }))); }
 
   at(cell) { return this.grid.get(keyOf(cell)) ?? this.bodies.near({ cell, half: DOT })[0]?.part; }
   // Classic parts fill whole cells of `grid`. Lego parts have a space each for bodies, for the shafts
@@ -316,14 +330,17 @@ export class Machine {
 
   // Works out where a new part goes when `normal` (a DIRS index) of `cell` was clicked.
   propose(type, cell, normal, turn = 0, onGround = false) {
-    const beside = onGround ? null : this.at(plus(cell, DIRS[normal], -1)), { symmetric, radius, up, hang } = PARTS[type];
+    const beside = onGround ? null : this.at(plus(cell, DIRS[normal], -1)), { symmetric, radius, up, hang, yaw, both } = PARTS[type];
     // A gear put against another gear's rim snaps to where their teeth meet.
     if (radius && PARTS[beside?.type]?.radius && axisOf(normal) !== axisOf(beside.dir) && !turn) {
       const part = { type, cell: plus(beside.cell, DIRS[normal], radius + PARTS[beside.type].radius), dir: beside.dir };
       return { part, ok: this.fits(part) };
     }
     let options;
-    if (symmetric) {
+    if (yaw) {
+      const first = onGround || axisOf(normal) === 1 ? 4 : normal;
+      options = [first, first ^ 4, first ^ 1, first ^ 5].slice(0, both ? 2 : 4);
+    } else if (symmetric) {
       const first = onGround ? 0 : axisOf(normal);
       options = [first, (first + 1) % 3, (first + 2) % 3].map((a) => a * 2);
     } else {

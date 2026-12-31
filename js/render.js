@@ -172,6 +172,22 @@ function facets() {
     },
   };
 }
+// Outline of [along, up] corners, going round, made one unit wide. `faces` splits the sides into convex pieces.
+function prism(outline, faces = [outline]) {
+  const f = facets(), area = outline.reduce((s, [z, y], i) => { const [z2, y2] = outline[(i + 1) % outline.length]; return s + z * y2 - z2 * y; }, 0);
+  for (const s of [1, -1]) for (const p of faces) f.add(p.map(([z, y]) => [s / 2, y, z]), [[s, 0, 0]]);
+  outline.forEach(([z, y], i) => {
+    const [z2, y2] = outline[(i + 1) % outline.length], n = norm([0, (z - z2) * Math.sign(area), (y2 - y) * Math.sign(area)]);
+    f.add([[-0.5, y, z], [0.5, y, z], [0.5, y2, z2], [-0.5, y2, z2]], [n]);
+  });
+  return f;
+}
+// Two cells high and four long, with a rounded opening two cells wide.
+function arch() {
+  const under = Array.from({ length: 17 }, (_, i) => { const a = Math.PI * (1 - i / 16); return [Math.cos(a), Math.sin(a) * 0.6]; });
+  return prism([[-2, -1], [-1, -1], ...under, [1, -1], [2, -1], [2, 1], [-2, 1]],
+    [...[-1, 1].map((s) => [[s, -1], [s * 2, -1], [s * 2, 1], [s, 1]]), ...under.slice(1).map((p, i) => [under[i], p, [p[0], 1], [under[i][0], 1]])]);
+}
 // Spur gear, one unit thick, with a tooth centred on +X.
 function gear(teeth, radius) {
   const f = facets(), rim = [], step = Math.PI * 2 / teeth, tip = radius + 0.075, root = radius - 0.1;
@@ -200,7 +216,9 @@ const GEOMETRY = {
   gear: () => gear(8, 0.5),
   bigGear: () => gear(24, 1.5),
   coil: () => coil(5, 0.32, 0.055),
-  hump,
+  hump, arch,
+  ramp: () => prism([[-1, -0.5], [-1, 0.5], [1, -0.5]]),
+  roof: () => prism([[-1, -0.5], [0, 0.5], [1, -0.5]]),
   block: () => roundedBox([1, 1, 1], 0.09),
   beam: () => roundedBox([1, 4, 1], 0.09),
   tyre: () => lathe([[0, 0.5, 0, 1], [0.42, 0.5, 0, 1], [0.47, 0.46, 0.5, 0.87], [0.495, 0.36, 0.87, 0.5], [0.5, 0.25, 1, 0],

@@ -1,6 +1,6 @@
 // Runs a machine in Rapier. Every rigid group becomes one body, however many parts it has.
 import RAPIER from '../vendor/rapier.mjs';
-import { CELL, DIRS, PARTS, WHEEL_RADIUS, AXLE_RADIUS, BALL_RADIUS, SPRING_TRAVEL, cellsOf, axisOf, isLego, basisOf } from './machine.js';
+import { CELL, DIRS, PARTS, MATERIALS, WHEEL_RADIUS, AXLE_RADIUS, BALL_RADIUS, SPRING_TRAVEL, cellsOf, axisOf, isLego, basisOf } from './machine.js';
 import { clamp, moveTowards, nlerp, lerp3, rotate, quatFromBasis, add, sub, scale, mad, dot, qmul, len, axisY, QID, RAD } from './math.js';
 
 export const STEP = 1 / 120;
@@ -10,7 +10,14 @@ const RAMP = 5;                  // full throttle takes 1/RAMP seconds
 const GEAR_INERTIA = 0.12;
 const LEAD = 0.25;               // how far (rad or m) a servo or piston may aim ahead of where it is
 const RETURN = 1.5;              // rad/s or m/s at most when springing back
-const THROW = { speed: 24, mass: 3, most: 30 }; // balls thrown at loose blocks
+const MOST_BALLS = 30, KNOCK = 0.7;   // KNOCK: a sudden change of speed (m/s) that can be heard
+// Balls to throw at loose blocks. Colours are positions in COLORS; without one it varies.
+export const BALLS = {
+  normal: { name: 'Normal', radius: BALL_RADIUS, mass: 3, speed: 24, bounce: 0.35 },
+  small: { name: 'Küçük', radius: 0.14, mass: 0.8, speed: 32, bounce: 0.35, color: 2 },
+  heavy: { name: 'Gülle', radius: 0.42, mass: 25, speed: 20, bounce: 0.05, color: 7 },
+  bouncy: { name: 'Zıplayan', radius: 0.3, mass: 1.5, speed: 24, bounce: 0.92, color: 0 },
+};
 const h = Math.SQRT1_2;
 // Rapier cylinders point along Y; turn them onto the part's axis.
 export const AXIS_QUAT = [[0, 0, -h, h], QID, [h, 0, 0, h]];
@@ -39,10 +46,34 @@ function colliderFor(part) {
       .setMassProperties(mass, xyz([0, 0, 0]), xyz([across, Math.max(GEAR_INERTIA, mass * r * r / 2), across]), xyzw(QID));
   }
   if (part.type === 'ball') return RAPIER.ColliderDesc.ball(BALL_RADIUS).setFriction(0.7).setRestitution(0.35);
-  const gap = PARTS[part.type].loose ? 0.001 : GAP; // stacked blocks would visibly sink by a wider gap
-  const half = [0, 1, 2].map(() => CELL / 2 - gap);
-  if (length) half[axisOf(part.dir)] = length * CELL / 2 - gap;
+  const half = [0, 1, 2].map(() => CELL / 2 - GAP);
+  if (length) half[axisOf(part.dir)] = length * CELL / 2 - GAP;
   return RAPIER.ColliderDesc.cuboid(...half).setFriction(0.6);
+}
+// Local +Y is up and +Z the way the part faces.
+export const yawQuat = (part) => axisY([90, -90, 0, 0, 0, 180][part.dir]);
+// The underside of an arch, in cells from its centre: [along, up].
+export const ARCH = Array.from({ length: 9 }, (_, i) => { const a = Math.PI * (1 - i / 8); return [Math.cos(a), Math.sin(a) * 0.6]; });
+// Plain blocks: a wider gap would make a tall stack visibly sink.
+function looseColliders(part) {
+  const { length, yaw } = PARTS[part.type], { density, friction, bounce } = MATERIALS[part.material ?? 'wood'], gap = 0.001, c = CELL / 2 - gap;
+  // A solid one cell wide with the given outline of [along, up] corners.
+  const prism = (outline) => RAPIER.ColliderDesc.convexHull(new Float32Array(outline.flatMap(([z, y]) => [-c, c].flatMap((x) => [x, y * CELL - Math.sign(y) * gap, z * CELL - Math.sign(z) * gap]))));
+  let shapes;
+  if (part.type === 'cylinder') shapes = [RAPIER.ColliderDesc.cylinder(CELL - gap, c).setRotation(xyzw(AXIS_QUAT[axisOf(part.dir)]))];
+  else if (part.type === 'domino') shapes = [RAPIER.ColliderDesc.cuboid(CELL * 0.45, CELL - gap, CELL * 0.125)];
+  else if (part.type === 'ramp') shapes = [prism([[-1, -0.5], [-1, 0.5], [1, -0.5]])];
+  else if (part.type === 'roof') shapes = [prism([[-1, -0.5], [0, 0.5], [1, -0.5]])];
+  else if (part.type === 'arch') shapes = [...[-1, 1].map((s) => prism([[s, -1], [s * 2, -1], [s * 2, 1], [s, 1]])), ...ARCH.slice(1).map((p, i) => prism([ARCH[i], p, [p[0], 1], [ARCH[i][0], 1]]))];
+  else { const half = [c, c, c]; half[axisOf(part.dir)] = (length ?? 1) * CELL / 2 - gap; shapes = [RAPIER.ColliderDesc.cuboid(...half)]; }
+  for (const s of shapes) {
+    if (yaw) s.setRotation(xyzw(yawQuat(part)));
+    s.setDensity(density / CELL ** 3).setFriction(friction).setRestitution(bounce);
+    // Ice slips on anything, rubber grips and bounces off anything.
+    if (part.material === 'ice') s.setFrictionCombineRule(RAPIER.CoefficientCombineRule.Min);
+    if (part.material === 'rubber') s.setFrictionCombineRule(RAPIER.CoefficientCombineRule.Max).setRestitutionCombineRule(RAPIER.CoefficientCombineRule.Max);
+  }
+  return shapes;
 }
 export const legoQuat = (part) => quatFromBasis(...basisOf(part));
 // The simple shapes a Lego part is made of, each with its place relative to the part's own cell.
@@ -62,9 +93,8 @@ function legoColliders(part) {
 }
 export function centreOf(part) {
   if (isLego(part)) return cellToWorld(part.cell);
-  const cells = cellsOf(part), sum = [0, 0, 0];
-  for (const c of cells) for (let i = 0; i < 3; i++) sum[i] += c[i] / cells.length;
-  return cellToWorld(sum);
+  const cells = cellsOf(part);
+  return cellToWorld([0, 1, 2].map((i) => (Math.min(...cells.map((c) => c[i])) + Math.max(...cells.map((c) => c[i]))) / 2));
 }
 
 const quatOf = (body) => { const q = body.rotation(); return [q.x, q.y, q.z, q.w]; };
@@ -86,6 +116,7 @@ export class Simulation {
     // Loose blocks have no joints to hold together, and there may be hundreds of them.
     this.world.numSolverIterations = PARTS[machine.parts[0]?.type]?.loose ? 4 : 8;
     this.debt = 0;
+    this.loud = !!PARTS[machine.parts[0]?.type]?.loose; this.impacts = []; // {strength, pos, material}, for whoever plays the sounds
     this.bodies = []; this.balls = []; this.pairs = []; this.drives = []; this.gears = []; this.slides = new Map();
 
     const ground = this.world.createRigidBody(RAPIER.RigidBodyDesc.fixed());
@@ -116,12 +147,13 @@ export class Simulation {
           for (const desc of legoColliders(part)) { const t = desc.translation; this.world.createCollider(desc.setTranslation(...add([t.x, t.y, t.z], sub(centreOf(part), origin))), body); }
           continue;
         }
+        if (PARTS[part.type].loose) { for (const desc of looseColliders(part)) this.world.createCollider(desc, body); continue; }
         const desc = colliderFor(part).setTranslation(...sub(centreOf(part), origin));
         if (!PARTS[part.type].radius) desc.setMass(PARTS[part.type].mass);
         if (PARTS[part.type].symmetric || PARTS[part.type].tube) desc.setRotation(xyzw(AXIS_QUAT[axisOf(part.dir)]));
         this.world.createCollider(desc, body);
       }
-      const mass = parts.reduce((m, p) => m + PARTS[p.type].mass, 0);
+      const mass = parts.reduce((m, p) => m + PARTS[p.type].mass * MATERIALS[p.material ?? 'wood'].density, 0);
       const entry = this.track(body, origin, { parts, mass, lift });
       entry.p0 = entry.p1 = entry.pos = add(origin, [0, lift, 0]);
       this.bodies.push(entry); byRoot.set(root, entry);
@@ -159,6 +191,17 @@ export class Simulation {
     for (const d of this.drives) this.drive(d, throttle(d.part, input));
     this.world.step();
     if (this.gears.length) this.turnGears();
+    if (this.loud) this.listen();
+  }
+
+  // Notes every body whose speed changed at once: it hit something.
+  listen() {
+    for (const b of this.bodies) {
+      if (b.body.isSleeping()) { b.speed = null; continue; }
+      const { x, y, z } = b.body.linvel(), was = b.speed ?? [x, y, z], jump = Math.hypot(x - was[0], y - was[1] + 9.81 * STEP, z - was[2]);
+      b.speed = [x, y, z];
+      if (jump > KNOCK && this.impacts.length < 200) this.impacts.push({ strength: jump * Math.sqrt(b.mass), pos: b.p1, material: b.parts[0].material ?? 'wood' });
+    }
   }
 
   drive(d, wanted) {
@@ -241,15 +284,18 @@ export class Simulation {
   }
 
   // Throws a ball along a view ray, arcing just enough to land on what the ray points at.
-  throwBall(from, dir, color = 0) {
-    const hit = this.world.castRay(new RAPIER.Ray(xyz(from), xyz(dir)), 80, true), time = (hit?.timeOfImpact ?? 20) / THROW.speed;
-    const part = { type: 'ball', cell: [0, 0, 0], dir: 0, color }, velocity = mad(scale(dir, THROW.speed), [0, 1, 0], 9.81 * time / 2);
+  throwBall(from, dir, { kind = 'normal', power = 1, color = 0 } = {}) {
+    const type = BALLS[kind], fast = type.speed * power;
+    const hit = this.world.castRay(new RAPIER.Ray(xyz(from), xyz(dir)), 80, true), time = (hit?.timeOfImpact ?? 20) / fast;
+    const part = { type: 'ball', cell: [0, 0, 0], dir: 0, color: type.color ?? color, ...(kind === 'bouncy' && { material: 'rubber' }), ...(kind === 'heavy' && { material: 'stone' }) }, velocity = mad(scale(dir, fast), [0, 1, 0], 9.81 * time / 2);
     const body = this.world.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setTranslation(...from).setLinvel(...velocity).setCcdEnabled(true).setAngularDamping(0.4));
-    this.world.createCollider(colliderFor(part).setMass(THROW.mass), body);
-    const ball = this.track(body, centreOf(part), { parts: [part], mass: THROW.mass });
+    const shape = RAPIER.ColliderDesc.ball(type.radius).setMass(type.mass).setFriction(0.7).setRestitution(type.bounce);
+    if (kind === 'bouncy') shape.setRestitutionCombineRule(RAPIER.CoefficientCombineRule.Max);
+    this.world.createCollider(shape, body);
+    const ball = this.track(body, centreOf(part), { parts: [part], mass: type.mass, size: type.radius / BALL_RADIUS });
     ball.p0 = ball.p1 = ball.pos = from;
     this.bodies.push(ball); this.balls.push(ball);
-    if (this.balls.length > THROW.most) {
+    if (this.balls.length > MOST_BALLS) {
       const old = this.balls.shift();
       this.bodies.splice(this.bodies.indexOf(old), 1); this.world.removeRigidBody(old.body);
     }

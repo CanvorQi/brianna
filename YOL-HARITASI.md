@@ -8,7 +8,7 @@ Son güncelleme: 31 Aralık 2026. İlk üç aşama bitti, 4. aşamadan yalnızca
 - [x] **2. Yapım araçları:** döndürme, boyama, çoklu seçim, kopyalama, taşıma, aynalama, geri alma, yineleme, "Makinelerim" kayıtları, oyuna özel simge
 - [x] **3. Makineler:** dişli, büyük dişli, kilit, servo, piston, yay, top; örnek vinç, mancınık ve asansör
 - [x] **Lego modu:** klasik LEGO tuğlaları, plakalar, delikli tuğlalar ve Technic parçaları (kiriş, pim, aks, dişli, bağlantı, teker, motor), BrickLink ve LEGO.com bağlantıları, parça listesi, üç örnek makine
-- [x] **Blok modu:** birbirine yapışmayan düz bloklar (küp, uzun blok, tahta), tıklayınca top fırlatma, iki örnek yapı
+- [x] **Blok modu:** birbirine yapışmayan düz bloklar (sekiz şekil, dört malzeme), dört çeşit topla yıkma, ağır çekim, çarpma sesleri, dört örnek yapı
 - [x] **Geniş alan:** yapım alanı 65x65 kare, menüden mod başına 21x21 ile 121x121 arasında ayarlanır; çevredeki sürüş alanı da büyüdü
 
 ## 4. aşama: Araçlar

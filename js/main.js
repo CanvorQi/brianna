@@ -1,13 +1,14 @@
 import { clamp, lerp, norm, add, sub, scale, mad, len, lerp3, cameraBasis, deltaAngle, RAD } from './math.js';
 import { Renderer } from './render.js';
-import { Machine, PARTS, SETTINGS, CELL, COLORS, DIRS, CONTROLS, cellsOf, boundsOf, isLego, modeOf, rotateParts, mirrorParts, arrange } from './machine.js';
-import { Simulation, loadPhysics } from './sim.js';
+import { Machine, PARTS, MATERIALS, SETTINGS, CELL, COLORS, DIRS, CONTROLS, cellsOf, boundsOf, isLego, modeOf, rotateParts, mirrorParts, arrange } from './machine.js';
+import { Simulation, loadPhysics, BALLS } from './sim.js';
 import { Stage, PAD_SIZES } from './stage.js';
 import { drawPart, drawGhost, drawHighlight, loadLego, legoPicture, GHOST } from './draw.js';
 import { LEGO, KINDS, partLinks, officialLink } from './lego.js';
 import { SAMPLES, LEGO_SAMPLES, BLOCK_SAMPLES } from './samples.js';
 import { readGarage, writeGarage, parseGarage, sameName, freeName, mergeGarage, encodeMachine, decodeMachine } from './garage.js';
 import { playSplash, bell, sound } from './splash.js';
+import { playImpacts } from './knock.js';
 
 const $ = (s) => document.querySelector(s);
 const body = document.body, canvas = $('#view');
@@ -36,6 +37,9 @@ const pads = { keys: 0, rf: 0, tg: 0 }; // the same pairs as on-screen buttons
 let gesture = null;
 let stamp = null;          // {parts, moving}: an assembly waiting to be put down
 let paint = 0;             // index into COLORS, or null for a part's own colour
+let material = 'wood';     // block mode: what new blocks are made of
+let ballKind = 'normal', slow = false;
+const SLOW = 0.2, HOLD = { wait: 250, full: 1000 }; // ms a press lasts before a throw gets stronger, and until it is twice as fast
 let adding = false;        // touch: taps add to the selection
 let openName = '';         // name of the saved machine being worked on
 const camera = { target: [0, 0.8, 0], yaw: 40, pitch: 24, distance: 8, fov: 50 };
@@ -175,7 +179,8 @@ function tick(dt, time) {
   }
   const paused = dialogOpen();
   if (!paused) {
-    if (sim) sim.update(dt, driveInput());
+    if (sim) sim.update(dt * (slow ? SLOW : 1), driveInput());
+    if (sim && loose()) { playImpacts(sim.impacts, camera.pos, slow ? 0.6 : 1); showPower(); }
     // Loose blocks have nothing to drive, so the player looks around instead.
     if (sim && !loose()) followMachine(dt); else panWithKeys(dt);
   }
@@ -268,6 +273,7 @@ function proposal(hit) {
   const cell = hit.ground ? hit.cell : add(hit.cell, DIRS[hit.normal]);
   const p = machine.propose(tool, cell, hit.normal, turn, !!hit.ground);
   p.ok &&= inReach(p.part);
+  if (loose() && material !== 'wood') p.part.material = material;
   return p;
 }
 const reach = () => stage.pad + 6; // parts may stick out a little
@@ -310,6 +316,10 @@ function colour(parts, color) {
   for (const p of parts) { if (color === null) delete p.color; else p.color = color; }
   commit(); bell(880, 0, 0.03, 0.25);
 }
+function makeOf(parts, id) {
+  for (const p of parts) { if (id === 'wood') delete p.material; else p.material = id; }
+  commit(); bell(700, 0, 0.03, 0.25); refreshContext();
+}
 function removePart(part) {
   select(selection.filter((p) => p !== part));
   machine.remove(part); commit(); bell(330, 0, 0.04, 0.3);
@@ -343,7 +353,7 @@ function start() {
   sim = new Simulation(machine, stage.scenery);
   camera.distance = Math.max(camera.distance, 9);
   buildPad();
-  if (loose()) toast(`${body.classList.contains('touch') ? 'Dokun' : 'Tıkla'}, top fırlat`);
+  if (loose()) toast(`${body.classList.contains('touch') ? 'Dokun' : 'Tıkla'}, top fırlat. Basılı tutarsan daha hızlı gider`);
   else if (sim.jammed.length) toast(`${PARTS[sim.jammed[0].type].name} kilitli: hareket ettireceği parça gövdeye de bağlı`);
   else if (sim.idle.length) toast(`${PARTS[sim.idle[0].type].name} boşta: ucuna bir parça tak`);
   else if (sim.looseGears.length) toast('Dişliler birbirini çevirmiyor: ikisinin mili de aynı gövdeye bağlı olmalı');
@@ -352,7 +362,7 @@ function start() {
 }
 function stop() {
   if (!sim) return;
-  sim.dispose(); sim = null;
+  sim.dispose(); sim = null; setSlow(false); $('#power').hidden = true;
   Object.assign(camera, buildView); lastProposal = {};
   bell(784, 0, 0.04, 0.4); bell(523, 0.09, 0.04, 0.5);
   modeChanged();
@@ -364,9 +374,18 @@ function modeChanged() {
 }
 function releaseControls() { stick.x = stick.y = pads.keys = pads.rf = pads.tg = 0; $('#stick i').style.transform = ''; }
 const toggleRun = () => (sim ? stop() : start());
-function throwBall(x, y) {
+function setSlow(on) { slow = on; $('#slow').setAttribute('aria-pressed', on); }
+// How hard the ball would be thrown after holding this long: 1 for a click, up to 2.
+const powerOf = (press) => 1 + clamp((performance.now() - press.at - HOLD.wait) / HOLD.full, 0, 1);
+function showPower() {
+  const power = gesture && !gesture.moved && gesture.button === 0 ? powerOf(gesture) : 1, bar = $('#power');
+  bar.hidden = power <= 1;
+  if (power > 1) { bar.style.left = `${gesture.x}px`; bar.style.top = `${gesture.y}px`; bar.firstElementChild.style.width = `${(power - 1) * 100}%`; }
+}
+function chooseBall(id) { ballKind = id; refreshContext(); }
+function throwBall(x, y, power) {
   const dir = norm(rayTo(x, y));
-  sim.throwBall(mad(camera.pos, dir, 0.6), dir, Math.floor(Math.random() * 6)); bell(440, 0, 0.04, 0.25);
+  sim.throwBall(mad(camera.pos, dir, 0.6), dir, { kind: ballKind, power, color: Math.floor(Math.random() * 6) }); bell(440, 0, 0.04, 0.25);
 }
 function recover() { if (sim && !loose()) { sim.recover(); bell(660, 0, 0.04, 0.35); } }
 
@@ -379,7 +398,7 @@ function toast(text, time = 2600) {
 function refreshKeys() {
   const run = ['Boşluk', 'Çalıştır'];
   const uses = (...c) => machine.parts.some((p) => c.includes(p.control));
-  const list = sim && loose() ? [['Sol tık', 'Top fırlat'], ['WASD', 'Gezin'], ['Boşluk', 'Durdur']] : sim ? [...(uses('left', 'right', 'drive', 'steer') ? [['WASD', 'Sür']] : []), ...usedChannels().map((c) => [CONTROLS[c], channelNames(c)]), ['Z', 'Düzelt'], ['Boşluk', 'Durdur']]
+  const list = sim && loose() ? [['Sol tık', 'Top fırlat'], ['Basılı tut', 'Güçlü at'], ['F', 'Ağır çekim'], ['WASD', 'Gezin'], ['Boşluk', 'Durdur']] : sim ? [...(uses('left', 'right', 'drive', 'steer') ? [['WASD', 'Sür']] : []), ...usedChannels().map((c) => [CONTROLS[c], channelNames(c)]), ['Z', 'Düzelt'], ['Boşluk', 'Durdur']]
     : stamp ? [['Sol tık', 'Koy'], ['R', 'Döndür'], ['M', 'Aynala'], ['Esc', 'Vazgeç']]
       : tool === 'select' ? [['Shift', 'Birden fazla seç'], ['C', 'Kopyala'], ['G', 'Taşı'], ['Delete', 'Sil'], run]
         : tool === 'paint' ? [['Sol tık', 'Boya'], run]
@@ -393,6 +412,11 @@ const ICONS = {
   cube: '<rect x="6" y="6" width="20" height="20" rx="3" fill="#a9c6e2"/>',
   longBlock: '<rect x="3" y="10" width="26" height="13" rx="3" fill="#f2b899"/>',
   plank: '<rect x="1.5" y="12" width="29" height="8" rx="2.500" fill="#f5d08a"/>',
+  cylinder: '<path d="M7 8v16c0 5 18 5 18 0V8" fill="#b8d199"/><ellipse cx="16" cy="8" rx="9" ry="4" fill="#b8d199"/>',
+  ramp: '<path d="M4 8v17h25z" fill="#eda6ad"/>',
+  roof: '<path d="M16 7L3 25h26z" fill="#f08f70"/>',
+  arch: '<path d="M3 7h26v19h-6v-6a7 7 0 0 0-14 0v6H3z" fill="#ccbde6"/>',
+  domino: '<rect x="11" y="3" width="10" height="26" rx="2" fill="#faf2e0"/><path d="M11 16h10M16 9.500h.01M16 22.500h.01" stroke-width="3"/>',
   block: '<rect x="6" y="6" width="20" height="20" rx="3" fill="#a9c6e2"/><circle cx="16" cy="16" r="4.5"/>',
   beam: '<rect x="1.5" y="11" width="29" height="10" rx="3" fill="#f5d08a"/><path d="M7 16h.01M13 16h.01M19 16h.01M25 16h.01" stroke-width="4"/>',
   motor: '<rect x="3" y="7" width="18" height="18" rx="3" fill="#eba9b2"/><path d="M8.500 7v18M14 7v18"/><path d="M21 13h8v6h-8z" fill="#ef7f36"/>',
@@ -505,7 +529,9 @@ function refreshContext() {
     if (current !== undefined) b.setAttribute('aria-pressed', i === current);
     b.onclick = () => choose(i); items.push(b);
   });
-  if (stamp) {
+  const materials = (current, choose) => Object.keys(MATERIALS).forEach((id) => chip(MATERIALS[id].name, () => choose(id), id === current));
+  if (sim && loose()) Object.keys(BALLS).forEach((id) => chip(BALLS[id].name, () => chooseBall(id), id === ballKind));
+  else if (stamp) {
     label(stamp.moving ? 'Yeni yerine tıkla' : 'Kopyayı koymak için tıkla');
     chip('Döndür', rotatePart); chip('Aynala', mirrorStamp); chip(stamp.moving ? 'Vazgeç' : 'Bitti', cancelStamp);
   } else if (tool === 'paint') swatches(paint, (i) => { paint = i; refreshContext(); });
@@ -515,9 +541,10 @@ function refreshContext() {
     else {
       if (!loose()) chip('Bağlı olanlar', () => select(machine.connected(selection)));
       chip('Kopyala', () => pickUp(false)); chip('Taşı', () => pickUp(true)); chip('Sil', removeSelection);
+      if (loose()) materials(selection.every((p) => p.material === selection[0].material) ? selection[0].material ?? 'wood' : null, (id) => makeOf(selection, id));
       swatches(undefined, (i) => colour(selection, i));
     }
-  }
+  } else if (loose() && PARTS[tool]) materials(material, (id) => { material = id; refreshContext(); });
   // What the part is called in real life, and where to find it.
   const real = LEGO[selection[0]?.type ?? tool];
   if (real && !stamp) { label(`LEGO ${real.ids.join(' + ')} · ${real.real}`); items.push(...realLinks(real)); }
@@ -691,6 +718,7 @@ function buildSamples() {
 $('#clear').onclick = () => { pause.close(); replaceMachine([]); openName = ''; toast('Alan temiz. Geri al ile makinen döner'); };
 $('#run').onclick = toggleRun;
 $('#recover').onclick = recover;
+$('#slow').onclick = () => setSlow(!slow);
 // Mouse users keep Space for running the machine, not for re-pressing the last button.
 addEventListener('click', (e) => { if (e.detail) e.target.closest?.('button')?.blur(); });
 
@@ -707,6 +735,11 @@ addEventListener('keydown', (e) => {
   if (e.code === 'Space') return toggleRun();
   if (e.code === 'Escape') { e.preventDefault(); return stamp ? cancelStamp() : openPause(false); }
   if (e.code === 'KeyZ') return recover();
+  if (sim && loose()) {
+    if (e.code === 'KeyF') setSlow(!slow);
+    const ball = e.code.startsWith('Digit') && Object.keys(BALLS)[+e.code[5] - 1];
+    if (ball) chooseBall(ball);
+  }
   if (sim) return;
   const part = e.code.startsWith('Digit') && partIds()[(+e.code[5] + 9) % 10];
   if (part) setTool(part);
@@ -733,7 +766,7 @@ canvas.addEventListener('pointerdown', (e) => {
   if (screenName() !== 'game') return;
   canvas.setPointerCapture(e.pointerId);
   pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-  if (pointers.size === 1) gesture = { x: e.clientX, y: e.clientY, button: e.button, moved: false };
+  if (pointers.size === 1) gesture = { x: e.clientX, y: e.clientY, button: e.button, moved: false, at: performance.now() };
   else if (pointers.size === 2) { gesture.moved = true; gesture.pinch = middle(); }
 });
 canvas.addEventListener('pointermove', (e) => {
@@ -757,7 +790,7 @@ function endPointer(e) {
   if (pointers.size) { gesture.pinch = null; return; }
   const g = gesture; gesture = null;
   if (e.type !== 'pointerup' || g.moved || dialogOpen()) return;
-  if (sim) { if (loose() && g.button === 0) throwBall(e.clientX, e.clientY); }
+  if (sim) { if (loose() && g.button === 0) throwBall(e.clientX, e.clientY, powerOf(g)); }
   else if (g.button !== 1) useTool(e.clientX, e.clientY, g.button === 2);
 }
 canvas.addEventListener('pointerup', endPointer);

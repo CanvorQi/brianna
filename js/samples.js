@@ -55,8 +55,22 @@ const gate = () => [
   ...[-3, 2].flatMap((x) => [0, 1, 2, 3].flatMap((y) => [cube(x, y, 0, y % 2 ? 4 : 6), cube(x + 1, y, 0, y % 2 ? 6 : 4)])),
   plank(-3, 4, 0, 0, 1), plank(1, 4, 0, 0, 1), { type: 'longBlock', cell: [-1, 5, 0], dir: 0, color: 0 }, cube(-3, 5, 0, 3), cube(3, 5, 0, 3),
 ];
+// A cylinder rolls down two ramps as soon as the machine runs and starts the row.
+const dominoes = () => [
+  ...[0, 1].flatMap((x) => [cube(x, 0, -6, 4), cube(x, 0, -5, 4), { type: 'ramp', cell: [x, 1, -6], dir: 4, color: 1 }, { type: 'ramp', cell: [x, 0, -4], dir: 4, color: 1 }]),
+  { type: 'cylinder', cell: [0, 2, -6], dir: 0, material: 'stone' },
+  ...Array.from({ length: 10 }, (_, i) => [0, 1].map((x) => ({ type: 'domino', cell: [x, 0, i - 1], dir: 4, color: i % 5 }))).flat(),
+];
+const pavilion = () => [
+  { type: 'arch', cell: [-2, 0, 0], dir: 0, material: 'stone' }, { type: 'arch', cell: [-2, 0, 3], dir: 0, material: 'stone' },
+  ...[-3, 2].flatMap((x) => [0, 3].flatMap((z) => [{ type: 'cylinder', cell: [x, 0, z], dir: 2 }, { type: 'cube', cell: [x, 2, z], dir: 0, material: 'ice' }])),
+  ...[-2, -1, 0, 1].map((x) => plank(x, 2, 0, 4, 1)), ...[0, 1, 2, 3].flatMap((z) => [{ type: 'roof', cell: [-1, 3, z], dir: 0, color: 0 }]),
+  { type: 'cube', cell: [-1, 0, 1], dir: 0, material: 'rubber', color: 2 },
+];
 export const BLOCK_SAMPLES = [
   { name: 'Kule', parts: tower, hint: 'Çalıştır, sonra top fırlatıp yık' },
+  { name: 'Domino', parts: dominoes, hint: 'Çalıştır ve silindirin yuvarlanmasını izle' },
+  { name: 'Köşk', parts: pavilion, hint: 'taş, ahşap, buz ve lastik bir arada' },
   { name: 'Kapı', parts: gate, hint: 'Yalnızca ağırlığıyla ayakta durur' },
 ];
 

@@ -54,7 +54,7 @@ LEGO®, LEGO Group'un tescilli markasıdır. Bu oyun LEGO Group tarafından dest
 
 ## Blok modu
 
-Düz bloklar: küp, uzun blok ve tahta. Hiçbiri diğerine yapışmaz, yapıyı yalnızca ağırlığı ayakta tutar. **Çalıştır** deyince dengesiz olan devrilir. Çalışırken tıkladığın ya da dokunduğun yere top fırlatılır, WASD ile gezilir. En çok 30 top kalır, sonra en eskisi kaybolur.
+Düz bloklar: küp, uzun blok, tahta, silindir, rampa, çatı, kemer ve domino. Her biri ahşap, taş, buz ya da lastikten olabilir: taş ağır, buz kaygan, lastik zıplar ve kaymaz. Hiçbiri diğerine yapışmaz, yapıyı yalnızca ağırlığı ayakta tutar. **Çalıştır** deyince dengesiz olan devrilir. Çalışırken tıkladığın ya da dokunduğun yere top fırlatılır, WASD ile gezilir. Basılı tutunca top iki kata kadar hızlı gider. Normal, küçük, gülle ve zıplayan top 1–4 tuşlarıyla da seçilir. F ağır çekimi açar. En çok 30 top kalır, sonra en eskisi kaybolur.
 
 ## Paylaşma ve yedekleme
 

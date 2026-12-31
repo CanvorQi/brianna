@@ -116,7 +116,13 @@ kbd:first-child { margin-left: 0; }
 
 #context { position: fixed; left: 50%; bottom: max(150px, calc(env(safe-area-inset-bottom) + 108px)); transform: translateX(-50%); display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 7px; width: max-content; max-width: calc(100vw - 20px); padding: 9px 12px; border-radius: 20px; background: rgb(252 243 224 / .96); box-shadow: 0 6px 20px rgb(89 56 31 / .18); }
 .touch #context { bottom: max(108px, calc(env(safe-area-inset-bottom) + 100px)); }
-.running #context, .running #open-garage, body:not(.running) #recover, [data-mode="blocks"] #recover { display: none; }
+.running:not([data-mode="blocks"]) #context, .running #open-garage, body:not(.running) #recover, [data-mode="blocks"] #recover, body:not(.running) #slow, body:not([data-mode="blocks"]) #slow { display: none; }
+.running #context { bottom: max(58px, calc(env(safe-area-inset-bottom) + 16px)); }
+.touch.running #context { bottom: max(170px, calc(env(safe-area-inset-bottom) + 170px)); }
+#slow[aria-pressed="true"] { background: var(--blue); }
+#power { position: fixed; width: 74px; height: 12px; margin: -44px 0 0 -37px; padding: 2px; border-radius: 99px; background: rgb(250 237 209 / .95); box-shadow: 0 2px 8px rgb(89 56 31 / .3); pointer-events: none; }
+#power[hidden] { display: none; }
+#power i { display: block; height: 100%; border-radius: 99px; background: var(--title); }
 #context .chip:disabled { opacity: .45; cursor: default; }
 #context span { font-size: 14px; padding: 0 4px; }
 .swatch { width: 30px; height: 30px; border-radius: 50%; border: 2px solid #fff; box-shadow: 0 0 0 1.5px rgb(140 102 64 / .4); touch-action: manipulation; }
