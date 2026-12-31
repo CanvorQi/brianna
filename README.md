@@ -2,6 +2,8 @@
 
 Ashley Games'ten makine yapma ve tasarım oyunu. Parçaları ızgaraya yerleştir, motorları ayarla, çalıştır ve sür. Tarayıcıda çalışır.
 
+Ana menüde üç mod var: **Klasik mod**, **Lego modu** ve **Blok modu**. Mod düğmesi son makineni açar, yanındaki **Boş başla** aynı modu boş alanla açar.
+
 ## Kontroller
 
 | Tuş | İşlev |
@@ -49,6 +51,10 @@ Ana menüdeki **Lego modu** gerçek LEGO parçalarıyla çalışır: klasik tuğ
 Parça şekilleri [LDraw](https://www.ldraw.org) kütüphanesinden gelir (CC BY 4.0, yazarlar: `assets/lego-authors.txt`). Yeni parça eklemek için: `js/lego.js` dosyasına yaz, sonra `node tools/lego-meshes.mjs <ldraw klasörü>` çalıştır.
 
 LEGO®, LEGO Group'un tescilli markasıdır. Bu oyun LEGO Group tarafından desteklenmez ya da onaylanmaz.
+
+## Blok modu
+
+Düz bloklar: küp, uzun blok ve tahta. Hiçbiri diğerine yapışmaz, yapıyı yalnızca ağırlığı ayakta tutar. **Çalıştır** deyince dengesiz olan devrilir. Çalışırken tıkladığın ya da dokunduğun yere top fırlatılır, WASD ile gezilir. En çok 30 top kalır, sonra en eskisi kaybolur.
 
 ## Paylaşma ve yedekleme
 

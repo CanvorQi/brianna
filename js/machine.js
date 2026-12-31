@@ -24,9 +24,15 @@ export const PARTS = {
   // tube: round, so a wheel beside it can be steered without catching on a corner.
   steering: { name: 'Direksiyon', mass: 1.2, up: true, hang: true, tube: true, drive: 'servo' },
   shock: { name: 'Amortisör', mass: 1, length: 2, up: true, hang: true, tube: true, drive: 'spring' },
+  // loose: plain blocks of the block mode, which never stick to anything.
+  cube: { name: 'Küp', mass: 1, loose: true },
+  longBlock: { name: 'Uzun blok', mass: 2, length: 2, loose: true },
+  plank: { name: 'Tahta', mass: 4, length: 4, loose: true },
   ...LEGO,
 };
 export const isLego = (part) => !!PARTS[part.type].lego;
+// The mode a part belongs to: parts of different modes are never mixed.
+export const modeOf = (part) => (isLego(part) ? 'lego' : PARTS[part.type].loose ? 'blocks' : 'classic');
 // What a part does when running: motor, servo, piston, spring or nothing.
 export const driveOf = (type) => PARTS[type].drive ?? (OUTPUTS.includes(type) ? type : undefined);
 const OUTPUTS = ['motor', 'servo', 'piston', 'spring', 'steering', 'shock'];
@@ -163,7 +169,7 @@ export function cellsOf(part) {
 // solid: glued to its neighbour. hub: the turning end of an axle, wheel or gear. lock: solid that also
 // grips a hub. output: the moving end of a motor, servo, piston or spring.
 function faceKind(part, cell, dir) {
-  if (part.type === 'ball' || isLego(part)) return 'none';
+  if (part.type === 'ball' || PARTS[part.type].loose || isLego(part)) return 'none';
   if (part.type === 'lock') return 'lock';
   if (OUTPUTS.includes(part.type)) {
     const tip = keyOf(cell) === keyOf(plus(part.cell, DIRS[part.dir], (PARTS[part.type].length ?? 1) - 1));
@@ -321,7 +327,7 @@ export class Machine {
       const first = onGround ? 0 : axisOf(normal);
       options = [first, (first + 1) % 3, (first + 2) % 3].map((a) => a * 2);
     } else {
-      const first = onGround ? (type === 'beam' ? 4 : up ? 2 : 0) : hang && axisOf(normal) !== 1 ? 3 : normal;
+      const first = onGround ? (type === 'beam' || type === 'plank' || type === 'longBlock' ? 4 : up ? 2 : 0) : hang && axisOf(normal) !== 1 ? 3 : normal;
       options = [first, ...[0, 4, 1, 5, 2, 3].filter((d) => d !== first)];
     }
     const part = { type, cell: [...cell], dir: options[turn % options.length] };

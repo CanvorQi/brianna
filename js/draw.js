@@ -17,11 +17,12 @@ const M = {
   lock: mat([0.8, 0.74, 0.68], [0.6, 0.52, 0.54]), lockHole: mat([0.44, 0.36, 0.36], [0.3, 0.24, 0.27]),
   steering: mat([0.6, 0.74, 0.95], [0.4, 0.52, 0.78]), steeringBand: mat([0.4, 0.54, 0.8], [0.28, 0.38, 0.62]),
   shock: mat([0.98, 0.8, 0.36], [0.82, 0.58, 0.28], { g: 0.7 }),
+  plain: mat([0.66, 0.79, 0.9], [0.46, 0.57, 0.76]), plainLong: mat([0.95, 0.72, 0.6], [0.76, 0.5, 0.48]), plank: mat([0.96, 0.8, 0.5], [0.82, 0.58, 0.38]),
   coil: mat([0.93, 0.45, 0.45], [0.7, 0.28, 0.36], { g: 0.7 }), ball: mat([0.97, 0.6, 0.42], [0.8, 0.4, 0.38], { g: 0.7 }), ballBand: mat([1, 0.95, 0.86], [0.8, 0.7, 0.68]),
   tyre: mat([0.36, 0.31, 0.34], [0.22, 0.18, 0.25], { g: 0.2 }), hub: mat([0.99, 0.94, 0.84], [0.78, 0.66, 0.62]),
 };
 // Which materials paint replaces: the main surface and its darker detail.
-const TINTED = { block: [M.block, M.blockHole], servo: [M.servo, M.servoBand], piston: [M.piston, M.pistonBand], spring: [M.coil], steering: [M.steering, M.steeringBand], shock: [M.shock], ball: [M.ball, M.ballBand],
+const TINTED = { cube: [M.plain], longBlock: [M.plainLong], plank: [M.plank], block: [M.block, M.blockHole], servo: [M.servo, M.servoBand], piston: [M.piston, M.pistonBand], spring: [M.coil], steering: [M.steering, M.steeringBand], shock: [M.shock], ball: [M.ball, M.ballBand],
   gear: [M.gear, M.gearHole], bigGear: [M.gear, M.gearHole], lock: [M.lock, M.lockHole], beam: [M.beam, M.beamHole], motor: [M.motor, M.band], axle: [M.metal], wheel: [M.hub] };
 const PAINT = COLORS.map(({ rgb }) => [1, 0.72].map((k) => mat(rgb.map((v) => v * k), rgb.map((v, i) => v * k * [0.76, 0.7, 0.82][i]))));
 export const GHOST = {
@@ -36,6 +37,9 @@ const around = (n, fn) => Array.from({ length: n }, (_, i) => fn(i / n * 360, i 
 
 // `ghost` is how many of the leading shapes are enough for a preview.
 const SHAPES = {
+  cube: { ghost: 1, items: [at('block', M.plain, [0.99, 0.99, 0.99])] },
+  longBlock: { ghost: 1, items: [at('block', M.plainLong, [0.99, 1.99, 0.99])] },
+  plank: { ghost: 1, items: [at('beam', M.plank, [0.99, 0.998, 0.99])] },
   block: { ghost: 1, items: [at('block', M.block, [0.985, 0.985, 0.985]), ...[QID, ...SIDE].map((q) => hole(M.blockHole, 0, q))] },
   beam: {
     ghost: 1, items: [at('beam', M.beam, [0.985, 0.996, 0.985]), at('cylinder', M.beamHole, [0.44, 2, 0.44]),

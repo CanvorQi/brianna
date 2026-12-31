@@ -10,6 +10,7 @@ const RAMP = 5;                  // full throttle takes 1/RAMP seconds
 const GEAR_INERTIA = 0.12;
 const LEAD = 0.25;               // how far (rad or m) a servo or piston may aim ahead of where it is
 const RETURN = 1.5;              // rad/s or m/s at most when springing back
+const THROW = { speed: 24, mass: 3, most: 30 }; // balls thrown at loose blocks
 const h = Math.SQRT1_2;
 // Rapier cylinders point along Y; turn them onto the part's axis.
 export const AXIS_QUAT = [[0, 0, -h, h], QID, [h, 0, 0, h]];
@@ -38,8 +39,9 @@ function colliderFor(part) {
       .setMassProperties(mass, xyz([0, 0, 0]), xyz([across, Math.max(GEAR_INERTIA, mass * r * r / 2), across]), xyzw(QID));
   }
   if (part.type === 'ball') return RAPIER.ColliderDesc.ball(BALL_RADIUS).setFriction(0.7).setRestitution(0.35);
-  const half = [0, 1, 2].map(() => CELL / 2 - GAP);
-  if (length) half[axisOf(part.dir)] = length * CELL / 2 - GAP;
+  const gap = PARTS[part.type].loose ? 0.001 : GAP; // stacked blocks would visibly sink by a wider gap
+  const half = [0, 1, 2].map(() => CELL / 2 - gap);
+  if (length) half[axisOf(part.dir)] = length * CELL / 2 - gap;
   return RAPIER.ColliderDesc.cuboid(...half).setFriction(0.6);
 }
 export const legoQuat = (part) => quatFromBasis(...basisOf(part));
@@ -81,9 +83,10 @@ export class Simulation {
   constructor(machine, scenery = { humps: [], fixed: [], loose: [] }) {
     this.world = new RAPIER.World(xyz([0, -9.81, 0]));
     this.world.timestep = STEP;
-    this.world.numSolverIterations = 8;
+    // Loose blocks have no joints to hold together, and there may be hundreds of them.
+    this.world.numSolverIterations = PARTS[machine.parts[0]?.type]?.loose ? 4 : 8;
     this.debt = 0;
-    this.bodies = []; this.pairs = []; this.drives = []; this.gears = []; this.slides = new Map();
+    this.bodies = []; this.balls = []; this.pairs = []; this.drives = []; this.gears = []; this.slides = new Map();
 
     const ground = this.world.createRigidBody(RAPIER.RigidBodyDesc.fixed());
     this.world.createCollider(RAPIER.ColliderDesc.cuboid(400, 1, 400).setTranslation(0, -1, 0).setFriction(1), ground);
@@ -107,7 +110,7 @@ export class Simulation {
     const lift = Math.max(0, ...machine.parts.filter((p) => isLego(p) && PARTS[p.type].radius && axisOf(p.dir) !== 1).map((p) => (PARTS[p.type].radius - p.cell[1] - 0.5) * CELL + 0.01));
     for (const { root, parts } of info.groups) {
       const origin = centreOf(root);
-      const body = this.world.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setTranslation(...add(origin, [0, lift, 0])).setCanSleep(false).setAngularDamping(0.05));
+      const body = this.world.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setTranslation(...add(origin, [0, lift, 0])).setCanSleep(!!PARTS[root.type].loose).setAngularDamping(0.05));
       for (const part of parts) {
         if (isLego(part)) {
           for (const desc of legoColliders(part)) { const t = desc.translation; this.world.createCollider(desc.setTranslation(...add([t.x, t.y, t.z], sub(centreOf(part), origin))), body); }
@@ -235,6 +238,22 @@ export class Simulation {
     const t = this.debt / STEP;
     for (const b of [...this.bodies, ...this.loose]) { b.pos = lerp3(b.p0, b.p1, t); b.quat = nlerp(b.q0, b.q1, t); }
     for (const s of this.slides.values()) s.value = slideOf(s);
+  }
+
+  // Throws a ball along a view ray, arcing just enough to land on what the ray points at.
+  throwBall(from, dir, color = 0) {
+    const hit = this.world.castRay(new RAPIER.Ray(xyz(from), xyz(dir)), 80, true), time = (hit?.timeOfImpact ?? 20) / THROW.speed;
+    const part = { type: 'ball', cell: [0, 0, 0], dir: 0, color }, velocity = mad(scale(dir, THROW.speed), [0, 1, 0], 9.81 * time / 2);
+    const body = this.world.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setTranslation(...from).setLinvel(...velocity).setCcdEnabled(true).setAngularDamping(0.4));
+    this.world.createCollider(colliderFor(part).setMass(THROW.mass), body);
+    const ball = this.track(body, centreOf(part), { parts: [part], mass: THROW.mass });
+    ball.p0 = ball.p1 = ball.pos = from;
+    this.bodies.push(ball); this.balls.push(ball);
+    if (this.balls.length > THROW.most) {
+      const old = this.balls.shift();
+      this.bodies.splice(this.bodies.indexOf(old), 1); this.world.removeRigidBody(old.body);
+    }
+    return ball;
   }
 
   // Puts the main machine back on its wheels where it is, facing the same way, as it was built.

@@ -1,5 +1,5 @@
 // Named machines kept in the browser, and sharing them as text codes or a backup file.
-import { Machine, cellsOf, isLego } from './machine.js';
+import { Machine, cellsOf, modeOf } from './machine.js';
 import { PAD_SIZES } from './stage.js';
 
 const KEY = 'brianna.garage';
@@ -53,7 +53,7 @@ export async function decodeMachine(code) {
 // Codes and files come from other people: keep one kind of parts, all within the largest field.
 function placeable(parts) {
   const far = PAD_SIZES.max + 6;
-  return parts.slice(0, MAX_PARTS).filter((p) => isLego(p) === isLego(parts[0]) && cellsOf(p).every(([x, y, z]) => Math.abs(x) <= far && Math.abs(z) <= far && y > -2 && y < 60));
+  return parts.slice(0, MAX_PARTS).filter((p) => modeOf(p) === modeOf(parts[0]) && cellsOf(p).every(([x, y, z]) => Math.abs(x) <= far && Math.abs(z) <= far && y > -2 && y < 60));
 }
 
 const sameParts = (a, b) => JSON.stringify(a) === JSON.stringify(b);

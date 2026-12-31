@@ -46,6 +46,20 @@ export const SAMPLES = [
   { name: 'Asansör', parts: elevator, hint: 'Q yukarı, E aşağı' },
 ];
 
+// ---------- block mode: nothing holds these together but their weight ----------
+const cube = (x, y, z, color) => ({ type: 'cube', cell: [x, y, z], dir: 0, color });
+const plank = (x, y, z, dir, color) => ({ type: 'plank', cell: [x, y, z], dir, color });
+// Pairs of planks laid crosswise, layer on layer.
+const tower = () => [...Array.from({ length: 6 }, (_, y) => [0, 3].map((s) => (y % 2 ? plank(s - 2, y, -2, 4, 2) : plank(-2, y, s - 2, 0, 1)))).flat(), cube(-1, 6, -2, 0), cube(0, 6, -2, 4), cube(-1, 6, 1, 4), cube(0, 6, 1, 0)];
+const gate = () => [
+  ...[-3, 2].flatMap((x) => [0, 1, 2, 3].flatMap((y) => [cube(x, y, 0, y % 2 ? 4 : 6), cube(x + 1, y, 0, y % 2 ? 6 : 4)])),
+  plank(-3, 4, 0, 0, 1), plank(1, 4, 0, 0, 1), { type: 'longBlock', cell: [-1, 5, 0], dir: 0, color: 0 }, cube(-3, 5, 0, 3), cube(3, 5, 0, 3),
+];
+export const BLOCK_SAMPLES = [
+  { name: 'Kule', parts: tower, hint: 'Çalıştır, sonra top fırlatıp yık' },
+  { name: 'Kapı', parts: gate, hint: 'Yalnızca ağırlığıyla ayakta durur' },
+];
+
 // ---------- Lego mode ----------
 const lego = (id, cell, dir, more = {}) => ({ type: `t${id}`, cell, dir, ...more });
 // Two motors side by side, each driving one rear wheel through an 8 to 24 tooth gear pair.

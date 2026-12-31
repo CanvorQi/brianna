@@ -1,11 +1,11 @@
-import { clamp, lerp, add, sub, scale, mad, len, lerp3, cameraBasis, deltaAngle, RAD } from './math.js';
+import { clamp, lerp, norm, add, sub, scale, mad, len, lerp3, cameraBasis, deltaAngle, RAD } from './math.js';
 import { Renderer } from './render.js';
-import { Machine, PARTS, SETTINGS, CELL, COLORS, DIRS, CONTROLS, cellsOf, boundsOf, isLego, rotateParts, mirrorParts, arrange } from './machine.js';
+import { Machine, PARTS, SETTINGS, CELL, COLORS, DIRS, CONTROLS, cellsOf, boundsOf, isLego, modeOf, rotateParts, mirrorParts, arrange } from './machine.js';
 import { Simulation, loadPhysics } from './sim.js';
 import { Stage, PAD_SIZES } from './stage.js';
 import { drawPart, drawGhost, drawHighlight, loadLego, legoPicture, GHOST } from './draw.js';
 import { LEGO, KINDS, partLinks, officialLink } from './lego.js';
-import { SAMPLES, LEGO_SAMPLES } from './samples.js';
+import { SAMPLES, LEGO_SAMPLES, BLOCK_SAMPLES } from './samples.js';
 import { readGarage, writeGarage, parseGarage, sameName, freeName, mergeGarage, encodeMachine, decodeMachine } from './garage.js';
 import { playSplash, bell, sound } from './splash.js';
 
@@ -19,14 +19,16 @@ if (matchMedia('(pointer: coarse)').matches) body.classList.add('touch');
 
 let renderer, stage, sim = null, tool = 'block', turn = 0, selection = [], hover = null, history = [], future = [], warmed = false;
 const machine = new Machine();
-// Classic parts and Lego parts connect in different ways, so each mode has its own workshop and save.
+const partsOf = (id) => Object.keys(PARTS).filter((type) => modeOf({ type }) === id);
+// Parts of each mode connect in different ways (plain blocks not at all), so each mode has its own workshop and save.
 const MODES = {
-  classic: { save: 'brianna.machine', area: 'brianna.area', samples: SAMPLES, kinds: { all: Object.keys(PARTS).filter((id) => !LEGO[id]) } },
+  classic: { save: 'brianna.machine', area: 'brianna.area', samples: SAMPLES, kinds: { all: partsOf('classic') } },
+  blocks: { save: 'brianna.blocks', area: 'brianna.blocks.area', samples: BLOCK_SAMPLES, kinds: { all: partsOf('blocks') } },
   lego: { save: 'brianna.lego', area: 'brianna.lego.area', samples: LEGO_SAMPLES, kinds: Object.fromEntries(Object.keys(KINDS).map((k) => [k, Object.keys(LEGO).filter((id) => LEGO[id].kind === k)])) },
 };
 let mode = 'classic', kind = 'all';
 let slide = 0;             // Lego: which hole of the new part, or how deep a pin goes
-const lego = () => mode === 'lego', partIds = () => MODES[mode].kinds[kind], firstPart = () => Object.values(MODES[mode].kinds)[0][0];
+const lego = () => mode === 'lego', loose = () => mode === 'blocks', partIds = () => MODES[mode].kinds[kind], firstPart = () => Object.values(MODES[mode].kinds)[0][0];
 const keys = new Set(), stick = { x: 0, y: 0 }, pointers = new Map(), pointer = { x: 0, y: 0, inside: false };
 // Key pairs for motors, servos and pistons: [forward, backward].
 const CHANNELS = { keys: ['KeyQ', 'KeyE'], rf: ['KeyR', 'KeyF'], tg: ['KeyT', 'KeyG'] };
@@ -103,7 +105,7 @@ $('#area').oninput = () => {
 const wholeBox = () => { const all = machine.parts.map(boundsOf); return [0, 1].map((i) => [0, 1, 2].map((a) => Math[i ? 'max' : 'min'](...all.map((b) => b[i][a])))); };
 // Lego machines are many more cells across, so the camera steps back to fit them.
 function frameMachine() {
-  if (!lego()) return;
+  if (mode === 'classic') return;
   const [low, high] = machine.parts.length ? wholeBox() : [[-6, 0, -6], [6, 3, 6]];
   const box = low.map((v, a) => [v, high[a]]), size = Math.hypot(...box.map(([lo, hi]) => hi - lo)) * CELL;
   // Aim a little low: the tool bar covers the bottom of the screen.
@@ -118,12 +120,14 @@ async function enterMode(next) {
   Object.assign(camera, { target: [0, 0.8, 0], yaw: 40, pitch: 24, distance: 8 }); openWorkshop();
   return true;
 }
-async function go(screen, next = mode) {
+// empty: opens the mode with nothing on the field instead of the machine last worked on.
+async function go(screen, next = mode, empty = false) {
   $('#wipe').classList.add('on');
   await wait(560);
   stop(); keys.clear();
   if (await enterMode(next)) setTool(firstPart()); else { $('#wipe').classList.remove('on'); $('#menu-note').textContent = 'Lego parçaları yüklenemedi. Bağlantını kontrol edip tekrar dene.'; return; }
   $('#menu-note').textContent = '';
+  if (empty && machine.parts.length) { replaceMachine([]); openName = ''; toast('Alan boş. Geri al ile önceki makinen döner', 5000); }
   body.dataset.screen = screen;
   $('#wipe').classList.remove('on');
 }
@@ -171,8 +175,9 @@ function tick(dt, time) {
   }
   const paused = dialogOpen();
   if (!paused) {
-    if (sim) { sim.update(dt, driveInput()); followMachine(dt); }
-    else panWithKeys(dt);
+    if (sim) sim.update(dt, driveInput());
+    // Loose blocks have nothing to drive, so the player looks around instead.
+    if (sim && !loose()) followMachine(dt); else panWithKeys(dt);
   }
   updateCamera();
   drawMachine();
@@ -238,9 +243,12 @@ function followMachine(dt) {
 }
 
 // ---------- building ----------
-function pick(x, y) {
+function rayTo(x, y) {
   const w = canvas.clientWidth, hh = canvas.clientHeight, t = Math.tan(camera.fov * RAD / 2);
-  const dir = add(camera.f, add(scale(camera.r, (x / w * 2 - 1) * t * w / hh), scale(camera.u, (1 - y / hh * 2) * t)));
+  return add(camera.f, add(scale(camera.r, (x / w * 2 - 1) * t * w / hh), scale(camera.u, (1 - y / hh * 2) * t)));
+}
+function pick(x, y) {
+  const dir = rayTo(x, y);
   const origin = [camera.pos[0] / CELL, camera.pos[1] / CELL - 0.5, camera.pos[2] / CELL];
   const ground = dir[1] < -1e-4 ? (-0.5 - origin[1]) / dir[1] : Infinity;
   const hit = machine.raycast(origin, dir, ground);
@@ -335,7 +343,8 @@ function start() {
   sim = new Simulation(machine, stage.scenery);
   camera.distance = Math.max(camera.distance, 9);
   buildPad();
-  if (sim.jammed.length) toast(`${PARTS[sim.jammed[0].type].name} kilitli: hareket ettireceği parça gövdeye de bağlı`);
+  if (loose()) toast(`${body.classList.contains('touch') ? 'Dokun' : 'Tıkla'}, top fırlat`);
+  else if (sim.jammed.length) toast(`${PARTS[sim.jammed[0].type].name} kilitli: hareket ettireceği parça gövdeye de bağlı`);
   else if (sim.idle.length) toast(`${PARTS[sim.idle[0].type].name} boşta: ucuna bir parça tak`);
   else if (sim.looseGears.length) toast('Dişliler birbirini çevirmiyor: ikisinin mili de aynı gövdeye bağlı olmalı');
   bell(523, 0, 0.05, 0.5); bell(784, 0.09, 0.05, 0.6);
@@ -355,7 +364,11 @@ function modeChanged() {
 }
 function releaseControls() { stick.x = stick.y = pads.keys = pads.rf = pads.tg = 0; $('#stick i').style.transform = ''; }
 const toggleRun = () => (sim ? stop() : start());
-function recover() { if (sim) { sim.recover(); bell(660, 0, 0.04, 0.35); } }
+function throwBall(x, y) {
+  const dir = norm(rayTo(x, y));
+  sim.throwBall(mad(camera.pos, dir, 0.6), dir, Math.floor(Math.random() * 6)); bell(440, 0, 0.04, 0.25);
+}
+function recover() { if (sim && !loose()) { sim.recover(); bell(660, 0, 0.04, 0.35); } }
 
 // ---------- interface ----------
 let toastTimer = 0;
@@ -366,7 +379,7 @@ function toast(text, time = 2600) {
 function refreshKeys() {
   const run = ['Boşluk', 'Çalıştır'];
   const uses = (...c) => machine.parts.some((p) => c.includes(p.control));
-  const list = sim ? [...(uses('left', 'right', 'drive', 'steer') ? [['WASD', 'Sür']] : []), ...usedChannels().map((c) => [CONTROLS[c], channelNames(c)]), ['Z', 'Düzelt'], ['Boşluk', 'Durdur']]
+  const list = sim && loose() ? [['Sol tık', 'Top fırlat'], ['WASD', 'Gezin'], ['Boşluk', 'Durdur']] : sim ? [...(uses('left', 'right', 'drive', 'steer') ? [['WASD', 'Sür']] : []), ...usedChannels().map((c) => [CONTROLS[c], channelNames(c)]), ['Z', 'Düzelt'], ['Boşluk', 'Durdur']]
     : stamp ? [['Sol tık', 'Koy'], ['R', 'Döndür'], ['M', 'Aynala'], ['Esc', 'Vazgeç']]
       : tool === 'select' ? [['Shift', 'Birden fazla seç'], ['C', 'Kopyala'], ['G', 'Taşı'], ['Delete', 'Sil'], run]
         : tool === 'paint' ? [['Sol tık', 'Boya'], run]
@@ -377,6 +390,9 @@ function refreshKeys() {
 
 const svg = (inner) => `<svg viewBox="0 0 32 32" fill="none" stroke="#59381f" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">${inner}</svg>`;
 const ICONS = {
+  cube: '<rect x="6" y="6" width="20" height="20" rx="3" fill="#a9c6e2"/>',
+  longBlock: '<rect x="3" y="10" width="26" height="13" rx="3" fill="#f2b899"/>',
+  plank: '<rect x="1.5" y="12" width="29" height="8" rx="2.500" fill="#f5d08a"/>',
   block: '<rect x="6" y="6" width="20" height="20" rx="3" fill="#a9c6e2"/><circle cx="16" cy="16" r="4.5"/>',
   beam: '<rect x="1.5" y="11" width="29" height="10" rx="3" fill="#f5d08a"/><path d="M7 16h.01M13 16h.01M19 16h.01M25 16h.01" stroke-width="4"/>',
   motor: '<rect x="3" y="7" width="18" height="18" rx="3" fill="#eba9b2"/><path d="M8.500 7v18M14 7v18"/><path d="M21 13h8v6h-8z" fill="#ef7f36"/>',
@@ -440,7 +456,7 @@ function slidePart() {
 function rotatePart() {
   if (stamp) { stamp.parts = rotateParts(stamp.parts); return; }
   if (!PARTS[tool]) return toast('Döndürmek için önce bir parça seç');
-  if (['block', 'lock', 'ball'].includes(tool)) return toast('Bu parça her yönden aynı');
+  if (['block', 'lock', 'ball', 'cube'].includes(tool)) return toast('Bu parça her yönden aynı');
   turn++;
   if (body.classList.contains('touch')) toast('Sonraki parça döndürüldü');
 }
@@ -497,7 +513,7 @@ function refreshContext() {
     chip('Çoklu seçim', () => { adding = !adding; refreshContext(); }, adding);
     if (!selection.length) label('Bir parçaya tıkla');
     else {
-      chip('Bağlı olanlar', () => select(machine.connected(selection)));
+      if (!loose()) chip('Bağlı olanlar', () => select(machine.connected(selection)));
       chip('Kopyala', () => pickUp(false)); chip('Taşı', () => pickUp(true)); chip('Sil', removeSelection);
       swatches(undefined, (i) => colour(selection, i));
     }
@@ -572,7 +588,7 @@ function openGarage() {
 }
 // False when the Lego parts could not be loaded.
 async function openMachine(name, parts) {
-  if (!await enterMode(isLego(parts[0]) ? 'lego' : 'classic')) { $('#garage-note').textContent = 'Lego parçaları yüklenemedi. Bağlantını kontrol edip tekrar dene.'; return false; }
+  if (!await enterMode(modeOf(parts[0]))) { $('#garage-note').textContent = 'Lego parçaları yüklenemedi. Bağlantını kontrol edip tekrar dene.'; return false; }
   garage.close(); replaceMachine(parts); openName = name; toast(`${name || 'Makine'} açıldı`);
   return true;
 }
@@ -593,7 +609,7 @@ function listMachines() {
       listMachines();
     };
     actions.append(open, remove);
-    row.append(picture, make('strong', m.name), actions, make('small', `${isLego(m.parts[0]) ? 'Lego, ' : ''}${m.parts.length} parça`));
+    row.append(picture, make('strong', m.name), actions, make('small', `${{ lego: 'Lego, ', blocks: 'Blok, ' }[modeOf(m.parts[0])] ?? ''}${m.parts.length} parça`));
     return row;
   }));
   refreshSave();
@@ -656,6 +672,10 @@ $('#close-garage').onclick = () => garage.close();
 
 $('#start').onclick = () => { sound(); go('game', 'classic'); };
 $('#start-lego').onclick = () => { sound(); go('game', 'lego'); };
+$('#empty').onclick = () => { sound(); go('game', 'classic', true); };
+$('#empty-lego').onclick = () => { sound(); go('game', 'lego', true); };
+$('#start-blocks').onclick = () => { sound(); go('game', 'blocks'); };
+$('#empty-blocks').onclick = () => { sound(); go('game', 'blocks', true); };
 $('#menu-help').onclick = () => openPause(true);
 $('#open-pause').onclick = () => openPause(false);
 $('#resume').onclick = () => pause.close();
@@ -736,7 +756,9 @@ function endPointer(e) {
   if (!pointers.delete(e.pointerId) || !gesture) return;
   if (pointers.size) { gesture.pinch = null; return; }
   const g = gesture; gesture = null;
-  if (e.type === 'pointerup' && !g.moved && !sim && g.button !== 1) useTool(e.clientX, e.clientY, g.button === 2);
+  if (e.type !== 'pointerup' || g.moved || dialogOpen()) return;
+  if (sim) { if (loose() && g.button === 0) throwBall(e.clientX, e.clientY); }
+  else if (g.button !== 1) useTool(e.clientX, e.clientY, g.button === 2);
 }
 canvas.addEventListener('pointerup', endPointer);
 canvas.addEventListener('pointercancel', endPointer);
