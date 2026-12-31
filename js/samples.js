@@ -27,8 +27,20 @@ const elevator = () => [
   { type: 'ball', cell: [0, 4, 0], dir: 0, color: 0 },
 ];
 
+// Steered in front, sprung on all four corners. The shocks hang from a cross beam at each end.
+const offroader = () => [
+  ...[-1, 0, 1].flatMap((x) => [beam(x, 2, -4, 4, 1), beam(x, 2, 0, 4, 1)]),
+  ...[-1, 0, 1].map((x) => block(x, 3, 3, 1)), beam(-2, 4, 3, 0, 7), block(2, 4, 3, 7), beam(-2, 3, -3, 0, 7), block(2, 3, -3, 7),
+  ...[3, -3].flatMap((x) => [
+    { type: 'shock', cell: [x, 4, 3], dir: 3 }, { type: 'steering', cell: [x, 2, 3], dir: 3 }, { type: 'shock', cell: [x, 3, -3], dir: 3 },
+    ...[3, -3].flatMap((z) => [{ type: 'motor', cell: [x, 1, z], dir: x > 0 ? 0 : 1, control: 'drive' }, { type: 'wheel', cell: [x + Math.sign(x), 1, z], dir: 0 }]),
+  ]),
+  ...[-1, 0, 1].flatMap((x) => [block(x, 3, 0, 6), block(x, 3, -1, 6)]), block(-1, 4, -1, 6), block(0, 4, -1, 6), block(1, 4, -1, 6),
+];
+
 export const SAMPLES = [
   { name: 'Araba', parts: sampleCar, hint: 'WASD ile sür' },
+  { name: 'Arazi arabası', parts: offroader, hint: 'WASD ile sür, devrilirse Z ile düzelt' },
   { name: 'Vinç', parts: crane, hint: 'Q / E kolu kaldırır, R / F döndürür' },
   { name: 'Mancınık', parts: catapult, hint: 'Q tuşuna basılı tut, topu fırlat' },
   { name: 'Asansör', parts: elevator, hint: 'Q yukarı, E aşağı' },

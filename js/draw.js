@@ -15,11 +15,13 @@ const M = {
   piston: mat([0.72, 0.7, 0.88], [0.5, 0.46, 0.7]), pistonBand: mat([0.52, 0.48, 0.72], [0.38, 0.33, 0.55]),
   gear: mat([0.98, 0.72, 0.42], [0.8, 0.5, 0.36]), gearHole: mat([0.78, 0.5, 0.28], [0.58, 0.35, 0.24]),
   lock: mat([0.8, 0.74, 0.68], [0.6, 0.52, 0.54]), lockHole: mat([0.44, 0.36, 0.36], [0.3, 0.24, 0.27]),
+  steering: mat([0.6, 0.74, 0.95], [0.4, 0.52, 0.78]), steeringBand: mat([0.4, 0.54, 0.8], [0.28, 0.38, 0.62]),
+  shock: mat([0.98, 0.8, 0.36], [0.82, 0.58, 0.28], { g: 0.7 }),
   coil: mat([0.93, 0.45, 0.45], [0.7, 0.28, 0.36], { g: 0.7 }), ball: mat([0.97, 0.6, 0.42], [0.8, 0.4, 0.38], { g: 0.7 }), ballBand: mat([1, 0.95, 0.86], [0.8, 0.7, 0.68]),
   tyre: mat([0.36, 0.31, 0.34], [0.22, 0.18, 0.25], { g: 0.2 }), hub: mat([0.99, 0.94, 0.84], [0.78, 0.66, 0.62]),
 };
 // Which materials paint replaces: the main surface and its darker detail.
-const TINTED = { block: [M.block, M.blockHole], servo: [M.servo, M.servoBand], piston: [M.piston, M.pistonBand], spring: [M.coil], ball: [M.ball, M.ballBand],
+const TINTED = { block: [M.block, M.blockHole], servo: [M.servo, M.servoBand], piston: [M.piston, M.pistonBand], spring: [M.coil], steering: [M.steering, M.steeringBand], shock: [M.shock], ball: [M.ball, M.ballBand],
   gear: [M.gear, M.gearHole], bigGear: [M.gear, M.gearHole], lock: [M.lock, M.lockHole], beam: [M.beam, M.beamHole], motor: [M.motor, M.band], axle: [M.metal], wheel: [M.hub] };
 const PAINT = COLORS.map(({ rgb }) => [1, 0.72].map((k) => mat(rgb.map((v) => v * k), rgb.map((v, i) => v * k * [0.76, 0.7, 0.82][i]))));
 export const GHOST = {
@@ -56,6 +58,15 @@ const SHAPES = {
   spring: {
     ghost: 3, items: [at('block', M.metal, [0.985, 0.22, 0.985], [0, -0.88, 0]), { ...at('block', M.metal, [0.985, 0.18, 0.985], [0, 0.9, 0]), slide: 1 },
       { ...at('coil', M.coil, [1, 1.6, 1], [0, 0.01, 0]), stretch: true }],
+  },
+  steering: {
+    ghost: 1, items: [at('cylinder', M.steering, [0.96, 0.35, 0.96], [0, -0.145, 0]), at('cylinder', M.steeringBand, [0.99, 0.06, 0.99], [0, -0.16, 0]),
+      at('cylinder', M.metal, [0.9, 0.05, 0.9], [0, 0.25, 0]), at('cylinder', M.shaft, [0.6, 0.1, 0.6], [0, 0.4, 0]), at('cube', M.shaft, [0.94, 0.1, 0.22], [0, 0.44, 0])],
+  },
+  shock: {
+    ghost: 3, items: [at('cylinder', M.metal, [0.96, 0.15, 0.96], [0, -0.84, 0]), { ...at('cylinder', M.metal, [0.96, 0.09, 0.96], [0, 0.9, 0]), slide: 1 },
+      { ...at('coil', M.shock, [0.92, 1.5, 0.92], [0, 0.05, 0]), stretch: true },
+      at('cylinder', M.tyre, [0.44, 0.45, 0.44], [0, -0.3, 0]), { ...at('cylinder', M.metal, [0.24, 0.6, 0.24], [0, 0.3, 0]), slide: 1 }],
   },
   lock: {
     ghost: 1, items: [at('block', M.lock, [0.985, 0.985, 0.985]),

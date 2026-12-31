@@ -51,6 +51,7 @@
   <div class="corner">
     <button id="open-pause" class="btn">Menü</button>
     <button id="open-garage" class="btn">Makinelerim</button>
+    <button id="recover" class="btn">Düzelt</button>
     <button id="run" class="btn green">Çalıştır</button>
   </div>
   <div id="context" role="toolbar" aria-label="Araç seçenekleri" hidden></div>
@@ -93,6 +94,7 @@
     <dt>Fareyi sürükle</dt><dd>Etrafa bak (sağ tuşla kaydır)</dd>
     <dt>Tekerlek</dt><dd>Yakınlaş, uzaklaş</dd>
     <dt>Boşluk</dt><dd>Çalıştır, durdur</dd>
+    <dt>Z</dt><dd>Çalışırken devrilen makineyi düzelt</dd>
     <dt>WASD, QE, RF, TG</dt><dd>Çalışırken makineyi kullan</dd>
   </dl>
   <dl class="for-touch">
@@ -101,6 +103,7 @@
     <dt>Seç</dt><dd>Kopyala, taşı, boya, ayarla</dd>
     <dt>Ekranı sürükle</dt><dd>Etrafa bak</dd>
     <dt>İki parmak</dt><dd>Yakınlaş, kaydır</dd>
+    <dt>Düzelt</dt><dd>Devrilen makineyi ayağa kaldır</dd>
     <dt>Sol çubuk</dt><dd>Çalışırken makineyi sür</dd>
   </dl>
   <button id="to-menu" class="btn blue">Ana menüye dön</button>
@@ -114,6 +117,20 @@
   </form>
   <p id="garage-note" role="status"></p>
   <ul id="machines"></ul>
+  <section id="share">
+    <p>Kodla paylaş</p>
+    <textarea id="code" rows="3" placeholder="Bir makine kodunu buraya yapıştır" aria-label="Makine kodu" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea>
+    <div class="chips">
+      <button id="copy-code" class="chip">Bu makinenin kodunu kopyala</button>
+      <button id="open-code" class="chip">Koddan aç</button>
+    </div>
+    <p>Kayıtlı makineleri yedekle</p>
+    <div class="chips">
+      <button id="export" class="chip">Dosyaya aktar</button>
+      <button id="import" class="chip">Dosyadan yükle</button>
+    </div>
+    <input id="import-file" type="file" accept=".json,application/json" hidden>
+  </section>
   <button id="close-garage" class="btn">Kapat</button>
 </dialog>
 

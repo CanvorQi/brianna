@@ -1,6 +1,6 @@
 # Brianna yol haritası
 
-Son güncelleme: 31 Aralık 2026. İlk üç aşama bitti, sırada 4. aşama var.
+Son güncelleme: 31 Aralık 2026. İlk üç aşama bitti, 4. aşamadan yalnızca test pisti kaldı.
 
 ## Biten aşamalar
 
@@ -12,18 +12,18 @@ Son güncelleme: 31 Aralık 2026. İlk üç aşama bitti, sırada 4. aşama var.
 
 ## 4. aşama: Araçlar
 
-Servo ve yay hazır olduğu için direksiyon ve süspansiyon yeni parça gerektirmeden kurulabilir. Önce bunu dene, yalnızca eksik kalırsa parça ekle.
+Test pisti dışında bitti.
 
-- [ ] **Direksiyon:** servoyu A / D tuşlarına ve "Bırakınca başa dönsün" ayarına bağlayarak ön tekerleri döndür
-- [ ] **Süspansiyon:** tekeri motoruyla birlikte yayın ucuna tak; yayın sertliğini ve sönümünü araba ağırlığına göre ayarla
-- [ ] **Örnek araç:** direksiyonlu ve süspansiyonlu bir arazi arabası, örnek makinelere eklensin
-- [ ] **Test pisti:** rampalar, tümsekli yol, dar geçit, viraj
-- [ ] **Başa dön:** araç devrilince makineyi durdurmadan düzeltme
-- [ ] **Testler:** direksiyonlu araba doğru yöne dönüyor, süspansiyon tümsekte tekerleri yerde tutuyor
+- [x] **Direksiyon:** A / D ile dönen, bırakınca düzelen ayrı parça
+- [x] **Süspansiyon:** sertliği ve sönümü ayarlanan amortisör parçası
+- [x] **Örnek araç:** direksiyonlu ve süspansiyonlu bir arazi arabası, örnek makinelere eklensin
+- [ ] **Test pisti (ertelendi):** rampalar, tümsekli yol, dar geçit, viraj
+- [x] **Düzelt düğmesi:** araç devrilince makineyi durdurmadan ayağa kaldırır
+- [x] **Testler:** direksiyonlu araba doğru yöne dönüyor, süspansiyon tümsekte tekerleri yerde tutuyor
 
 ## 5. aşama: İçerik
 
-- [ ] **Kodla paylaşma:** makineyi kısa bir metne çevir, başkası yapıştırıp açsın. Tarayıcı verisi silinirse yedek işini de görür
+- [x] **Kodla paylaşma:** makine kısa bir metne çevrilir, başkası yapıştırıp açar. Kayıtlı makinelerin tamamı dosyaya aktarılıp geri yüklenebilir
 - [ ] **İsteğe bağlı görevler:** "topu kutuya taşı", "tümseği aş", "topu en uzağa at". Kaybetmek yok, süre baskısı yok
 - [ ] **Daha çok örnek makine**
 - [ ] **İlk açılış rehberi:** oyuncu ilk arabasını birkaç adımda kursun

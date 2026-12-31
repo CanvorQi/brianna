@@ -16,6 +16,7 @@ Ashley Games'ten makine yapma ve tasarım oyunu. Parçaları ızgaraya yerleşti
 | Fareyi sürükle, sağ tuşla sürükle, tekerlek | Etrafa bak, kaydır, yakınlaş |
 | T | Lego modunda parçayı başka deliğe kaydır |
 | Boşluk | Çalıştır, durdur |
+| Z | Çalışırken devrilen makineyi düzelt |
 | WASD, Q / E, R / F, T / G | Yaparken kamera, çalışırken motorlar |
 
 ## Parçalar nasıl bağlanır?
@@ -26,7 +27,12 @@ Ashley Games'ten makine yapma ve tasarım oyunu. Parçaları ızgaraya yerleşti
 - Kilit, aks, teker ve dişliyi sıkıca tutar: dönüşü bir kirişe aktarır.
 - Dişliler, milleri aynı gövdeye bağlıysa birbirini çevirir. Büyük dişli üç kat yavaş ama üç kat güçlü döner.
 - Servo bir açıya döner ve orada durur. Piston ileri geri uzar. Yay yükü taşır.
+- Direksiyon A / D ile ucundaki parçayı sağa sola çevirir, bırakınca düzelir. Amortisör yük taşır ve sarsıntıyı yutar.
 - Top hiçbir şeye yapışmaz.
+
+### Direksiyonlu, süspansiyonlu teker
+
+Gövdenin yanına amortisör koy, ucu aşağı bakar. Altına direksiyonu, onun altına motoru, motorun miline tekeri tak. Dönmeyen tekerde direksiyonu atla. Amortisörün ucu, direksiyon ve motor gövdeye değmemeli, yoksa kilitlenir. Hazır hali: örnek makinelerdeki **Arazi arabası**.
 
 ## Lego modu
 
@@ -43,6 +49,13 @@ Ana menüdeki **Lego modu** gerçek LEGO parçalarıyla çalışır: klasik tuğ
 Parça şekilleri [LDraw](https://www.ldraw.org) kütüphanesinden gelir (CC BY 4.0, yazarlar: `assets/lego-authors.txt`). Yeni parça eklemek için: `js/lego.js` dosyasına yaz, sonra `node tools/lego-meshes.mjs <ldraw klasörü>` çalıştır.
 
 LEGO®, LEGO Group'un tescilli markasıdır. Bu oyun LEGO Group tarafından desteklenmez ya da onaylanmaz.
+
+## Paylaşma ve yedekleme
+
+**Makinelerim** penceresinde:
+
+- **Bu makinenin kodunu kopyala**, ekrandaki makineyi `BR1-` ile başlayan bir metne çevirir. Alan kişi kodu kutuya yapıştırıp **Koddan aç** düğmesine basar.
+- **Dosyaya aktar**, kayıtlı makinelerin tamamını indirir. **Dosyadan yükle** onları geri ekler, var olan kayıtların üzerine yazmaz.
 
 ## Alan boyutu
 

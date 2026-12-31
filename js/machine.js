@@ -20,12 +20,16 @@ export const PARTS = {
   piston: { name: 'Piston', mass: 2, length: 2, up: true },
   spring: { name: 'Yay', mass: 1, length: 2, up: true },
   ball: { name: 'Top', mass: 0.8 },
+  // hang: points down when put on the side of something, ready to carry a wheel.
+  // tube: round, so a wheel beside it can be steered without catching on a corner.
+  steering: { name: 'Direksiyon', mass: 1.2, up: true, hang: true, tube: true, drive: 'servo' },
+  shock: { name: 'Amortisör', mass: 1, length: 2, up: true, hang: true, tube: true, drive: 'spring' },
   ...LEGO,
 };
 export const isLego = (part) => !!PARTS[part.type].lego;
 // What a part does when running: motor, servo, piston, spring or nothing.
-export const driveOf = (type) => (OUTPUTS.includes(type) ? type : PARTS[type].drive);
-const OUTPUTS = ['motor', 'servo', 'piston', 'spring'];
+export const driveOf = (type) => PARTS[type].drive ?? (OUTPUTS.includes(type) ? type : undefined);
+const OUTPUTS = ['motor', 'servo', 'piston', 'spring', 'steering', 'shock'];
 export const WHEEL_RADIUS = 1.44 * CELL, AXLE_RADIUS = 0.17 * CELL, BALL_RADIUS = 0.47 * CELL;
 export const CONTROLS = {
   left: 'Sol tekerler', right: 'Sağ tekerler', drive: 'İleri-geri', steer: 'A / D', keys: 'Q / E', rf: 'R / F', tg: 'T / G', always: 'Sürekli',
@@ -46,6 +50,14 @@ export const SETTINGS = {
     controls: ['keys', 'rf', 'tg', 'steer', 'drive'], switches: { center: 'Bırakınca geri çekilsin', reverse: 'Tuşlar ters olsun' },
   },
   spring: { sliders: { stiffness: ['Sertlik', 200, 8000, 200, 1600, (v) => `${v} N/m`] }, controls: [], switches: {} },
+  steering: {
+    sliders: { angle: ['Açı', 10, 45, 5, 30, (v) => `±${v}°`], speed: ['Hız', 0.5, 6, 0.5, 3, turnsPerMinute], torque: ['Tork', 50, 600, 50, 300, (v) => `${v} N·m`] },
+    controls: ['steer', 'keys', 'rf', 'tg'], switches: { center: 'Bırakınca düzelsin', reverse: 'Ters dönsün' }, start: { center: true, control: 'steer' },
+  },
+  shock: {
+    sliders: { stiffness: ['Sertlik', 400, 12000, 200, 1600, (v) => `${v} N/m`], damping: ['Sönüm', 20, 800, 20, 140, (v) => `${v} N·s/m`] },
+    controls: [], switches: {},
+  },
 };
 SETTINGS.t22169 = SETTINGS.motor;
 SETTINGS.t99498 = { ...SETTINGS.servo, sliders: { ...SETTINGS.servo.sliders, angle: ['Açı', 10, 90, 5, 45, (v) => `±${v}°`] } }; // the real one stops at 90 too
@@ -156,7 +168,7 @@ function faceKind(part, cell, dir) {
   if (OUTPUTS.includes(part.type)) {
     const tip = keyOf(cell) === keyOf(plus(part.cell, DIRS[part.dir], (PARTS[part.type].length ?? 1) - 1));
     if (tip && dir === part.dir) return 'output';
-    return part.type === 'spring' && tip ? 'none' : 'solid';
+    return driveOf(part.type) === 'spring' && tip ? 'none' : 'solid';
   }
   if (!PARTS[part.type].symmetric) return 'solid';
   return axisOf(dir) === axisOf(part.dir) && keyOf(cell) === keyOf(part.cell) ? 'hub' : 'none';
@@ -174,8 +186,8 @@ export function settingsOf(p) {
   const s = SETTINGS[p.type], out = {};
   if (!s) return out;
   for (const [k, [, lo, hi, , start]] of Object.entries(s.sliders)) out[k] = Number.isFinite(p[k]) ? Math.min(hi, Math.max(lo, p[k])) : start;
-  for (const k in s.switches) out[k] = !!p[k];
-  if (s.controls.length) out.control = s.controls.includes(p.control) ? p.control : driveOf(p.type) === 'motor' ? defaultControl(p.dir) : 'keys';
+  for (const k in s.switches) out[k] = !!(p[k] ?? s.start?.[k]);
+  if (s.controls.length) out.control = s.controls.includes(p.control) ? p.control : s.start?.control ?? (driveOf(p.type) === 'motor' ? defaultControl(p.dir) : 'keys');
   return out;
 }
 
@@ -267,6 +279,8 @@ export class Machine {
   add({ id, ...source }) {
     const part = { ...source, cell: [...source.cell], id: this.nextId };
     if (!this.fits(part)) return null;
+    // With steered wheels, A and D should not also slow down one side.
+    if (part.type === 'motor' && !part.control && axisOf(part.dir) !== 1 && this.parts.some((p) => p.type === 'steering')) part.control = 'drive';
     Object.assign(part, settingsOf(part));
     this.nextId++;
     this.parts.push(part);
@@ -296,7 +310,7 @@ export class Machine {
 
   // Works out where a new part goes when `normal` (a DIRS index) of `cell` was clicked.
   propose(type, cell, normal, turn = 0, onGround = false) {
-    const beside = onGround ? null : this.at(plus(cell, DIRS[normal], -1)), { symmetric, radius, up } = PARTS[type];
+    const beside = onGround ? null : this.at(plus(cell, DIRS[normal], -1)), { symmetric, radius, up, hang } = PARTS[type];
     // A gear put against another gear's rim snaps to where their teeth meet.
     if (radius && PARTS[beside?.type]?.radius && axisOf(normal) !== axisOf(beside.dir) && !turn) {
       const part = { type, cell: plus(beside.cell, DIRS[normal], radius + PARTS[beside.type].radius), dir: beside.dir };
@@ -307,7 +321,7 @@ export class Machine {
       const first = onGround ? 0 : axisOf(normal);
       options = [first, (first + 1) % 3, (first + 2) % 3].map((a) => a * 2);
     } else {
-      const first = onGround ? (type === 'beam' ? 4 : up ? 2 : 0) : normal;
+      const first = onGround ? (type === 'beam' ? 4 : up ? 2 : 0) : hang && axisOf(normal) !== 1 ? 3 : normal;
       options = [first, ...[0, 4, 1, 5, 2, 3].filter((d) => d !== first)];
     }
     const part = { type, cell: [...cell], dir: options[turn % options.length] };

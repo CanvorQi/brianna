@@ -6,7 +6,7 @@ import { Stage, PAD_SIZES } from './stage.js';
 import { drawPart, drawGhost, drawHighlight, loadLego, legoPicture, GHOST } from './draw.js';
 import { LEGO, KINDS, partLinks, officialLink } from './lego.js';
 import { SAMPLES, LEGO_SAMPLES } from './samples.js';
-import { readGarage, writeGarage, sameName } from './garage.js';
+import { readGarage, writeGarage, parseGarage, sameName, freeName, mergeGarage, encodeMachine, decodeMachine } from './garage.js';
 import { playSplash, bell, sound } from './splash.js';
 
 const $ = (s) => document.querySelector(s);
@@ -355,6 +355,7 @@ function modeChanged() {
 }
 function releaseControls() { stick.x = stick.y = pads.keys = pads.rf = pads.tg = 0; $('#stick i').style.transform = ''; }
 const toggleRun = () => (sim ? stop() : start());
+function recover() { if (sim) { sim.recover(); bell(660, 0, 0.04, 0.35); } }
 
 // ---------- interface ----------
 let toastTimer = 0;
@@ -365,7 +366,7 @@ function toast(text, time = 2600) {
 function refreshKeys() {
   const run = ['Boşluk', 'Çalıştır'];
   const uses = (...c) => machine.parts.some((p) => c.includes(p.control));
-  const list = sim ? [...(uses('left', 'right', 'drive', 'steer') ? [['WASD', 'Sür']] : []), ...usedChannels().map((c) => [CONTROLS[c], channelNames(c)]), ['Boşluk', 'Durdur']]
+  const list = sim ? [...(uses('left', 'right', 'drive', 'steer') ? [['WASD', 'Sür']] : []), ...usedChannels().map((c) => [CONTROLS[c], channelNames(c)]), ['Z', 'Düzelt'], ['Boşluk', 'Durdur']]
     : stamp ? [['Sol tık', 'Koy'], ['R', 'Döndür'], ['M', 'Aynala'], ['Esc', 'Vazgeç']]
       : tool === 'select' ? [['Shift', 'Birden fazla seç'], ['C', 'Kopyala'], ['G', 'Taşı'], ['Delete', 'Sil'], run]
         : tool === 'paint' ? [['Sol tık', 'Boya'], run]
@@ -385,6 +386,8 @@ const ICONS = {
   servo: '<rect x="4" y="12" width="24" height="16" rx="3" fill="#8cd1bd"/><path d="M16 12V8M16 8l9-4" stroke-width="3.500" stroke="#ef7f36"/><path d="M4 20h24"/>',
   piston: '<rect x="9" y="14" width="14" height="15" rx="2" fill="#b8b3e0"/><path d="M13 14V7h6v7" fill="#dcd6d2"/><path d="M8 5h16" stroke-width="4"/>',
   spring: '<path d="M7 4h18M7 28h18" stroke-width="3.500"/><path d="M10 7l12 3.500-12 3.500 12 3.500-12 3.500 12 3.500" stroke="#c94f55"/>',
+  steering: '<rect x="4" y="4" width="24" height="12" rx="3" fill="#99bdf2"/><path d="M16 16v5" stroke-width="4" stroke="#ef7f36"/><path d="M5 27c5-6 17-6 22 0M5 27l0-5M5 27l5 0M27 27l0-5M27 27l-5 0"/>',
+  shock: '<path d="M16 3v26" stroke-width="5"/><path d="M9 4h14M9 28h14" stroke-width="3.500"/><path d="M10 8l12 3-12 3.500 12 3.500-12 3.500 12 2.500" stroke="#e0a02c" stroke-width="3"/>',
   ball: '<circle cx="16" cy="16" r="12" fill="#f79a6b"/><path d="M4.500 13c7 4 16 4 23 0" stroke="#fff" stroke-width="3"/>',
   axle: '<path d="M5 27L27 5" stroke-width="8"/><path d="M5 27L27 5" stroke="#dcd6d2" stroke-width="4"/>',
   wheel: '<circle cx="16" cy="16" r="13" fill="#6b5a60"/><circle cx="16" cy="16" r="7.500" fill="#faedd1"/><circle cx="16" cy="16" r="2" fill="#ef7f36"/>',
@@ -564,8 +567,14 @@ function takePicture() {
 }
 function openGarage() {
   stop(); cancelStamp(); select([]); keys.clear();
-  $('#save-name').value = openName; $('#garage-note').textContent = '';
+  $('#save-name').value = openName; $('#code').value = ''; $('#garage-note').textContent = '';
   listMachines(); garage.showModal();
+}
+// False when the Lego parts could not be loaded.
+async function openMachine(name, parts) {
+  if (!await enterMode(isLego(parts[0]) ? 'lego' : 'classic')) { $('#garage-note').textContent = 'Lego parçaları yüklenemedi. Bağlantını kontrol edip tekrar dene.'; return false; }
+  garage.close(); replaceMachine(parts); openName = name; toast(`${name || 'Makine'} açıldı`);
+  return true;
 }
 function refreshSave() { $('#save').textContent = readGarage().some((m) => sameName(m.name, $('#save-name').value)) ? 'Üzerine kaydet' : 'Kaydet'; }
 function listMachines() {
@@ -575,10 +584,7 @@ function listMachines() {
     const row = make('li'), picture = make('img'), actions = make('div'), open = make('button', 'Aç'), remove = make('button', 'Sil');
     picture.alt = ''; if (m.picture) picture.src = m.picture;
     open.className = remove.className = 'chip';
-    open.onclick = async () => {
-      if (!await enterMode(isLego(m.parts[0]) ? 'lego' : 'classic')) { $('#garage-note').textContent = 'Lego parçaları yüklenemedi. Bağlantını kontrol edip tekrar dene.'; return; }
-      garage.close(); replaceMachine(m.parts); openName = m.name; toast(`${m.name} açıldı`);
-    };
+    open.onclick = () => openMachine(m.name, m.parts);
     remove.onclick = () => {
       if (!remove.dataset.sure) { remove.dataset.sure = 1; remove.textContent = 'Emin misin?'; return; }
       const ok = writeGarage(readGarage().filter((x) => !sameName(x.name, m.name)));
@@ -604,6 +610,47 @@ $('#save-form').onsubmit = (e) => {
   note.textContent = ok ? `${name} kaydedildi` : 'Kaydedilemedi: tarayıcının kayıt alanı dolu ya da kapalı.';
   listMachines();
 };
+// ---------- sharing ----------
+$('#copy-code').onclick = async () => {
+  const note = $('#garage-note'), field = $('#code');
+  if (!machine.parts.length) { note.textContent = 'Paylaşacak bir makine yok, önce birkaç parça yerleştir.'; return; }
+  try { field.value = await encodeMachine($('#save-name').value.trim(), machine.parts); } catch (e) { console.error(e); note.textContent = 'Kod oluşturulamadı. Tarayıcını güncelleyip tekrar dene.'; return; }
+  try { await navigator.clipboard.writeText(field.value); note.textContent = 'Kod kopyalandı. İstediğin yere yapıştırabilirsin.'; } catch {
+    // No clipboard access, for example on a plain http address.
+    field.focus(); field.select(); note.textContent = 'Kod hazır: seçili metni kopyala.';
+  }
+};
+async function openCode(text) {
+  const found = await decodeMachine(text);
+  if (!found) { $('#garage-note').textContent = 'Bu kod açılamadı. Eksik kopyalanmış olabilir, tamamını yapıştır.'; return; }
+  const name = found.name && freeName(readGarage(), found.name, found.parts);
+  if (await openMachine(name, found.parts)) toast(found.lost ? `${name || 'Makine'} açıldı, ${found.lost} parça bu sürümde yok` : `${name || 'Makine'} açıldı. Saklamak için kaydet`, 5000);
+}
+$('#open-code').onclick = () => {
+  if ($('#code').value.trim()) openCode($('#code').value);
+  else { $('#garage-note').textContent = 'Önce kodu kutuya yapıştır.'; $('#code').focus(); }
+};
+$('#export').onclick = () => {
+  const list = readGarage(), note = $('#garage-note');
+  if (!list.length) { note.textContent = 'Yedeklenecek kayıtlı makinen yok, önce kaydet.'; return; }
+  const link = document.createElement('a'), url = URL.createObjectURL(new Blob([JSON.stringify(list)], { type: 'application/json' }));
+  link.href = url; link.download = 'brianna-makinelerim.json'; link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+  note.textContent = `${list.length} makine dosyaya aktarıldı`;
+};
+$('#import').onclick = () => $('#import-file').click();
+$('#import-file').onchange = async (e) => {
+  const file = e.target.files[0], note = $('#garage-note');
+  if (!file) return;
+  let text = '';
+  try { text = await file.text(); } catch { /* reported below as unreadable */ }
+  e.target.value = ''; // so the same file can be chosen again
+  const incoming = parseGarage(text), before = readGarage(), list = mergeGarage(before, incoming), added = list.length - before.length;
+  note.textContent = !incoming.length ? 'Bu dosyada Brianna makinesi bulunamadı.'
+    : !added ? 'Bu makineler zaten kayıtlı.'
+      : writeGarage(list) ? `${added} makine eklendi` : 'Eklenemedi: tarayıcının kayıt alanı dolu ya da kapalı.';
+  listMachines();
+};
 $('#open-garage').onclick = openGarage;
 $('#close-garage').onclick = () => garage.close();
 
@@ -623,6 +670,7 @@ function buildSamples() {
 }
 $('#clear').onclick = () => { pause.close(); replaceMachine([]); openName = ''; toast('Alan temiz. Geri al ile makinen döner'); };
 $('#run').onclick = toggleRun;
+$('#recover').onclick = recover;
 // Mouse users keep Space for running the machine, not for re-pressing the last button.
 addEventListener('click', (e) => { if (e.detail) e.target.closest?.('button')?.blur(); });
 
@@ -638,6 +686,7 @@ addEventListener('keydown', (e) => {
   if (e.repeat) return;
   if (e.code === 'Space') return toggleRun();
   if (e.code === 'Escape') { e.preventDefault(); return stamp ? cancelStamp() : openPause(false); }
+  if (e.code === 'KeyZ') return recover();
   if (sim) return;
   const part = e.code.startsWith('Digit') && partIds()[(+e.code[5] + 9) % 10];
   if (part) setTool(part);

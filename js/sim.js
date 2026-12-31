@@ -1,7 +1,7 @@
 // Runs a machine in Rapier. Every rigid group becomes one body, however many parts it has.
 import RAPIER from '../vendor/rapier.mjs';
 import { CELL, DIRS, PARTS, WHEEL_RADIUS, AXLE_RADIUS, BALL_RADIUS, SPRING_TRAVEL, cellsOf, axisOf, isLego, basisOf } from './machine.js';
-import { clamp, moveTowards, nlerp, lerp3, rotate, quatFromBasis, add, sub, scale, mad, dot, qmul, len, QID, RAD } from './math.js';
+import { clamp, moveTowards, nlerp, lerp3, rotate, quatFromBasis, add, sub, scale, mad, dot, qmul, len, axisY, QID, RAD } from './math.js';
 
 export const STEP = 1 / 120;
 const GAP = 0.012;               // keeps neighbouring groups from scraping each other
@@ -29,7 +29,8 @@ export function throttle(motor, input) {
 function colliderFor(part) {
   if (part.type === 'wheel') return RAPIER.ColliderDesc.roundCylinder(CELL / 2 - GAP - 0.04, WHEEL_RADIUS - 0.04, 0.04).setFriction(1.1);
   if (part.type === 'axle') return RAPIER.ColliderDesc.cylinder(CELL / 2 - GAP, AXLE_RADIUS).setFriction(0.5);
-  const { radius, length } = PARTS[part.type];
+  const { radius, length, tube } = PARTS[part.type];
+  if (tube) return RAPIER.ColliderDesc.cylinder((length ?? 1) * CELL / 2 - GAP, CELL / 2 - GAP * 2).setFriction(0.6);
   if (radius) {
     // The solver sees motors and tooth contact in turn; a little flywheel inertia lets full torque through.
     const mass = PARTS[part.type].mass, r = radius * CELL, across = mass * r * r / 4 + 0.02;
@@ -82,7 +83,7 @@ export class Simulation {
     this.world.timestep = STEP;
     this.world.numSolverIterations = 8;
     this.debt = 0;
-    this.bodies = []; this.drives = []; this.gears = []; this.slides = new Map();
+    this.bodies = []; this.pairs = []; this.drives = []; this.gears = []; this.slides = new Map();
 
     const ground = this.world.createRigidBody(RAPIER.RigidBodyDesc.fixed());
     this.world.createCollider(RAPIER.ColliderDesc.cuboid(400, 1, 400).setTranslation(0, -1, 0).setFriction(1), ground);
@@ -114,11 +115,11 @@ export class Simulation {
         }
         const desc = colliderFor(part).setTranslation(...sub(centreOf(part), origin));
         if (!PARTS[part.type].radius) desc.setMass(PARTS[part.type].mass);
-        if (PARTS[part.type].symmetric) desc.setRotation(xyzw(AXIS_QUAT[axisOf(part.dir)]));
+        if (PARTS[part.type].symmetric || PARTS[part.type].tube) desc.setRotation(xyzw(AXIS_QUAT[axisOf(part.dir)]));
         this.world.createCollider(desc, body);
       }
       const mass = parts.reduce((m, p) => m + PARTS[p.type].mass, 0);
-      const entry = this.track(body, origin, { parts, mass });
+      const entry = this.track(body, origin, { parts, mass, lift });
       entry.p0 = entry.p1 = entry.pos = add(origin, [0, lift, 0]);
       this.bodies.push(entry); byRoot.set(root, entry);
     }
@@ -131,13 +132,14 @@ export class Simulation {
       const data = RAPIER.JointData[slides ? 'prismatic' : 'revolute'](xyz(sub(at, a.origin)), xyz(sub(at, b.origin)), xyz(axis));
       const joint = this.world.createImpulseJoint(data, a.body, b.body, true);
       joint.setContactsEnabled(false);
+      this.pairs.push([a, b]);
       if (!part) continue;
       joint.configureMotorModel(RAPIER.MotorModel.ForceBased);
       if (slides) {
         joint.setLimits(...(j.kind === 'spring' ? SPRING_TRAVEL : [0, part.reach * CELL]));
         this.slides.set(part, { a, b, axis, value: 0 });
       }
-      if (j.kind === 'spring') joint.configureMotorPosition(0, part.stiffness, part.stiffness * 0.04);
+      if (j.kind === 'spring') joint.configureMotorPosition(0, part.stiffness, part.damping ?? part.stiffness * 0.04);
       else this.drives.push({ kind: j.kind, part, joint, a, b, axis, power: 0, target: 0, turned: 0, hold: 0 });
     }
     this.gears = info.gears.map((g) => {
@@ -233,6 +235,32 @@ export class Simulation {
     const t = this.debt / STEP;
     for (const b of [...this.bodies, ...this.loose]) { b.pos = lerp3(b.p0, b.p1, t); b.quat = nlerp(b.q0, b.q1, t); }
     for (const s of this.slides.values()) s.value = slideOf(s);
+  }
+
+  // Puts the main machine back on its wheels where it is, facing the same way, as it was built.
+  recover() {
+    if (!this.main) return;
+    const { main } = this, [x, , z] = main.p1, moved = new Set([main]);
+    for (const e of moved) for (const [a, b] of this.pairs) { if (a === e) moved.add(b); if (b === e) moved.add(a); }
+    const nose = rotate(main.q1, [0, 0, 1]), turn = axisY(Math.atan2(nose[0], nose[2]) / RAD), handles = new Set([...moved].map((e) => e.body.handle));
+    const blocked = () => {
+      this.world.propagateModifiedBodyPositionsToColliders();
+      return [...moved].some(({ body }) => Array.from({ length: body.numColliders() }, (_, i) => body.collider(i)).some((c) =>
+        this.world.intersectionWithShape(c.translation(), c.rotation(), c.shape, undefined, undefined, undefined, undefined, (o) => !handles.has(o.parent()?.handle))));
+    };
+    // Higher and higher until nothing is in the way, such as the hump or a crate.
+    for (let raise = 0.02; raise < 12; raise += 0.2) {
+      for (const e of moved) {
+        const off = rotate(turn, sub(e.origin, main.origin));
+        e.p0 = e.p1 = e.pos = [x + off[0], e.origin[1] + e.lift + raise, z + off[2]];
+        e.q0 = e.q1 = e.quat = turn;
+        e.body.setTranslation(xyz(e.p1), true); e.body.setRotation(xyzw(turn), true);
+        e.body.setLinvel(xyz([0, 0, 0]), true); e.body.setAngvel(xyz([0, 0, 0]), true);
+      }
+      if (!blocked()) break;
+    }
+    for (const d of this.drives) d.power = d.target = d.turned = d.hold = 0;
+    for (const g of this.gears) g.angleA = g.angleB = 0;
   }
 
   velocity(entry) { const v = entry.body.linvel(); return [v.x, v.y, v.z]; }
