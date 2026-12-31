@@ -1,23 +1,32 @@
 import { clamp, lerp, add, sub, scale, mad, len, lerp3, cameraBasis, deltaAngle, RAD } from './math.js';
 import { Renderer } from './render.js';
-import { Machine, PARTS, SETTINGS, CELL, COLORS, DIRS, CONTROLS, cellsOf, sampleCar, rotateParts, mirrorParts, arrange } from './machine.js';
+import { Machine, PARTS, SETTINGS, CELL, COLORS, DIRS, CONTROLS, cellsOf, boundsOf, isLego, rotateParts, mirrorParts, arrange } from './machine.js';
 import { Simulation, loadPhysics } from './sim.js';
-import { Stage, SCENERY, PAD } from './stage.js';
-import { drawPart, drawGhost, drawHighlight, GHOST } from './draw.js';
-import { SAMPLES } from './samples.js';
+import { Stage, PAD_SIZES } from './stage.js';
+import { drawPart, drawGhost, drawHighlight, loadLego, legoPicture, GHOST } from './draw.js';
+import { LEGO, KINDS, partLinks, officialLink } from './lego.js';
+import { SAMPLES, LEGO_SAMPLES } from './samples.js';
 import { readGarage, writeGarage, sameName } from './garage.js';
 import { playSplash, bell, sound } from './splash.js';
 
 const $ = (s) => document.querySelector(s);
 const body = document.body, canvas = $('#view');
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-const SAVE_KEY = 'brianna.machine', REACH = PAD + 6, MAX_HEIGHT = 30, CLICK_SLOP = 7;
+const MAX_HEIGHT = 60, CLICK_SLOP = 7;
 
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js');
 if (matchMedia('(pointer: coarse)').matches) body.classList.add('touch');
 
 let renderer, stage, sim = null, tool = 'block', turn = 0, selection = [], hover = null, history = [], future = [], warmed = false;
 const machine = new Machine();
+// Classic parts and Lego parts connect in different ways, so each mode has its own workshop and save.
+const MODES = {
+  classic: { save: 'brianna.machine', area: 'brianna.area', samples: SAMPLES, kinds: { all: Object.keys(PARTS).filter((id) => !LEGO[id]) } },
+  lego: { save: 'brianna.lego', area: 'brianna.lego.area', samples: LEGO_SAMPLES, kinds: Object.fromEntries(Object.keys(KINDS).map((k) => [k, Object.keys(LEGO).filter((id) => LEGO[id].kind === k)])) },
+};
+let mode = 'classic', kind = 'all';
+let slide = 0;             // Lego: which hole of the new part, or how deep a pin goes
+const lego = () => mode === 'lego', partIds = () => MODES[mode].kinds[kind], firstPart = () => Object.values(MODES[mode].kinds)[0][0];
 const keys = new Set(), stick = { x: 0, y: 0 }, pointers = new Map(), pointer = { x: 0, y: 0, inside: false };
 // Key pairs for motors, servos and pistons: [forward, backward].
 const CHANNELS = { keys: ['KeyQ', 'KeyE'], rf: ['KeyR', 'KeyF'], tg: ['KeyT', 'KeyG'] };
@@ -41,9 +50,7 @@ async function boot() {
     return fail('Oyunu açmak için tarayıcının WebGL 2 desteklemesi gerekiyor. Tarayıcını güncelleyip tekrar dene.');
   }
   stage = new Stage(renderer);
-  machine.load(Machine.parse(readSave()) ?? sampleCar());
-  history = [machine.serialize()];
-  buildTools(); buildSamples(); refreshKeys();
+  openWorkshop();
   const ready = loadPhysics();
   ready.catch((e) => { console.error(e); fail('Fizik motoru yüklenemedi. Bağlantını kontrol edip sayfayı yenile.'); });
 
@@ -60,17 +67,70 @@ async function boot() {
   await playSplash($('#splash'), ready, () => { body.dataset.screen = 'menu'; });
 }
 
-async function go(screen) {
+// Shows the machine last worked on in the current mode.
+function openWorkshop() {
+  body.dataset.mode = mode; kind = Object.keys(MODES[mode].kinds)[0]; openName = ''; stamp = null; paint = lego() ? COLORS.findIndex((c) => c.lego) : 0;
+  machine.load(Machine.parse(readSave()) ?? MODES[mode].samples[0].parts());
+  history = [machine.serialize()]; future = [];
+  buildSamples(); setTool(firstPart()); fitArea(); frameMachine();
+}
+// ---------- size of the build area, remembered for each mode ----------
+function chosenArea() {
+  let saved = NaN;
+  try { saved = parseInt(localStorage.getItem(MODES[mode].area), 10); } catch { /* use the usual size */ }
+  return Number.isFinite(saved) ? clamp(saved, PAD_SIZES.min, PAD_SIZES.max) : PAD_SIZES.usual;
+}
+// The smallest area the machine still stands on.
+function neededArea() {
+  if (!machine.parts.length) return PAD_SIZES.min;
+  const [lo, hi] = wholeBox(), out = Math.max(-lo[0], -lo[2], hi[0], hi[2]) - 0.5;
+  return clamp(Math.ceil(out - 0.01), PAD_SIZES.min, PAD_SIZES.max);
+}
+// Uses the chosen size, or more when an opened machine does not fit on it.
+function fitArea() { stage.setPad(Math.max(chosenArea(), neededArea())); lastProposal = {}; }
+function refreshArea() {
+  const input = $('#area'), needed = neededArea();
+  Object.assign(input, { min: PAD_SIZES.min, max: PAD_SIZES.max }); input.value = stage.pad;
+  $('#area-size').textContent = `${stage.pad * 2 + 1} x ${stage.pad * 2 + 1} kare`;
+  $('#area-note').textContent = needed > PAD_SIZES.min && stage.pad <= needed ? 'Makinen daha küçük alana sığmaz.' : '';
+}
+$('#area').oninput = () => {
+  stop();
+  try { localStorage.setItem(MODES[mode].area, $('#area').value); } catch { /* lasts until the page closes */ }
+  stage.setPad(Math.max(+$('#area').value, neededArea())); lastProposal = {};
+  moveTarget([0, 0, 0]); refreshArea();
+};
+const wholeBox = () => { const all = machine.parts.map(boundsOf); return [0, 1].map((i) => [0, 1, 2].map((a) => Math[i ? 'max' : 'min'](...all.map((b) => b[i][a])))); };
+// Lego machines are many more cells across, so the camera steps back to fit them.
+function frameMachine() {
+  if (!lego()) return;
+  const [low, high] = machine.parts.length ? wholeBox() : [[-6, 0, -6], [6, 3, 6]];
+  const box = low.map((v, a) => [v, high[a]]), size = Math.hypot(...box.map(([lo, hi]) => hi - lo)) * CELL;
+  // Aim a little low: the tool bar covers the bottom of the screen.
+  camera.target = box.map(([lo, hi], a) => (a === 1 ? Math.max(0, (lo + hi) / 2 - 2) : (lo + hi) / 2) * CELL);
+  camera.distance = clamp(size * 1.35, 9, 40); camera.pitch = 30;
+}
+// False when the Lego parts could not be loaded.
+async function enterMode(next) {
+  if (next === mode) return true;
+  if (next === 'lego') try { await loadLego(renderer); } catch (e) { console.error(e); return false; }
+  stop(); cancelStamp(); select([]); mode = next;
+  Object.assign(camera, { target: [0, 0.8, 0], yaw: 40, pitch: 24, distance: 8 }); openWorkshop();
+  return true;
+}
+async function go(screen, next = mode) {
   $('#wipe').classList.add('on');
   await wait(560);
-  stop(); keys.clear(); setTool('block');
+  stop(); keys.clear();
+  if (await enterMode(next)) setTool(firstPart()); else { $('#wipe').classList.remove('on'); $('#menu-note').textContent = 'Lego parçaları yüklenemedi. Bağlantını kontrol edip tekrar dene.'; return; }
+  $('#menu-note').textContent = '';
   body.dataset.screen = screen;
   $('#wipe').classList.remove('on');
 }
 
 // ---------- saving and undo ----------
-function readSave() { try { return localStorage.getItem(SAVE_KEY); } catch { return null; } }
-function store() { try { localStorage.setItem(SAVE_KEY, machine.serialize()); } catch { /* private mode: play on without saving */ } }
+function readSave() { try { return localStorage.getItem(MODES[mode].save); } catch { return null; } }
+function store() { try { localStorage.setItem(MODES[mode].save, machine.serialize()); } catch { /* private mode: play on without saving */ } }
 function commit() {
   const now = machine.serialize();
   if (now === history.at(-1)) return;
@@ -91,8 +151,8 @@ function redo() {
   history.push(future.pop());
   restore();
 }
-function restore() { machine.load(JSON.parse(history.at(-1))); select([]); store(); }
-function replaceMachine(parts) { stop(); stamp = null; setTool('block'); machine.load(parts); commit(); }
+function restore() { machine.load(JSON.parse(history.at(-1))); select([]); store(); fitArea(); }
+function replaceMachine(parts) { stop(); stamp = null; setTool(firstPart()); machine.load(parts); commit(); fitArea(); frameMachine(); }
 
 // ---------- frame ----------
 function tick(dt, time) {
@@ -106,7 +166,7 @@ function tick(dt, time) {
     // Slide the view so the car sits beside the title rather than under it.
     const focus = wide ? mad([0, 1, 0], view.r, -2.3) : mad([0, 1, 0], view.u, -1);
     drawMachine();
-    stage.drawLoose(renderer, SCENERY.loose.map((item) => ({ item, pos: item.pos, quat: [0, 0, 0, 1] })));
+    stage.drawLoose(renderer, stage.scenery.loose.map((item) => ({ item, pos: item.pos, quat: [0, 0, 0, 1] })));
     return renderer.render(stage, { ...view, pos: mad(focus, view.f, wide ? -7 : -9.5), fov: 50 }, [0, 0, 0]);
   }
   const paused = dialogOpen();
@@ -116,7 +176,7 @@ function tick(dt, time) {
   }
   updateCamera();
   drawMachine();
-  stage.drawLoose(renderer, sim ? sim.loose : SCENERY.loose.map((item) => ({ item, pos: item.pos, quat: [0, 0, 0, 1] })));
+  stage.drawLoose(renderer, sim ? sim.loose : stage.scenery.loose.map((item) => ({ item, pos: item.pos, quat: [0, 0, 0, 1] })));
   if (!sim && !paused) drawTool();
   renderer.render(stage, camera, camera.target);
 }
@@ -143,7 +203,7 @@ function updateCamera() {
   camera.pos[1] = Math.max(0.25, camera.pos[1]);
 }
 function moveTarget(delta) {
-  const t = add(camera.target, delta), r = REACH * CELL;
+  const t = add(camera.target, delta), r = reach() * CELL;
   camera.target = [clamp(t[0], -r, r), clamp(t[1], 0, MAX_HEIGHT * CELL), clamp(t[2], -r, r)];
 }
 function axes() {
@@ -187,17 +247,25 @@ function pick(x, y) {
   if (hit) return hit;
   if (!Number.isFinite(ground)) return null;
   const p = mad(origin, dir, ground), cell = [Math.round(p[0]), 0, Math.round(p[2])];
-  return Math.abs(cell[0]) <= PAD && Math.abs(cell[2]) <= PAD ? { cell, normal: 2, ground: true } : null;
+  return Math.abs(cell[0]) <= stage.pad && Math.abs(cell[2]) <= stage.pad ? { cell, normal: 2, ground: true, point: p } : null;
 }
+let lastProposal = {};
 function proposal(hit) {
+  if (lego()) {
+    // Trying every hole in every orientation is too much work to repeat each frame.
+    const key = [tool, turn, slide, hit.point.map((v) => v.toFixed(1)), hit.normal, hit.ground, machine.nextId, machine.parts.length, history.length, future.length].join();
+    if (lastProposal.key !== key) { const p = machine.proposeLego(tool, hit, turn, slide); lastProposal = { key, part: p.part, ok: p.ok && inReach(p.part) }; }
+    return lastProposal;
+  }
   const cell = hit.ground ? hit.cell : add(hit.cell, DIRS[hit.normal]);
   const p = machine.propose(tool, cell, hit.normal, turn, !!hit.ground);
   p.ok &&= inReach(p.part);
   return p;
 }
-const inReach = (part) => cellsOf(part).every((c) => Math.abs(c[0]) <= REACH && Math.abs(c[2]) <= REACH && c[1] < MAX_HEIGHT);
+const reach = () => stage.pad + 6; // parts may stick out a little
+const inReach = (part) => cellsOf(part).every((c) => Math.abs(c[0]) <= reach() && Math.abs(c[2]) <= reach() && c[1] < MAX_HEIGHT);
 function stampAt(hit) {
-  const parts = arrange(stamp.parts, hit.ground ? hit.cell : add(hit.cell, DIRS[hit.normal]), hit.normal);
+  const parts = lego() ? machine.arrangeLego(stamp.parts, hit) : arrange(stamp.parts, hit.ground ? hit.cell : add(hit.cell, DIRS[hit.normal]), hit.normal);
   return { parts, ok: parts.every((p) => machine.fits(p) && inReach(p)) };
 }
 function liftMachine() {
@@ -264,7 +332,7 @@ function start() {
   if (!machine.parts.length) return toast('Önce birkaç parça yerleştir');
   select([]);
   buildView = { target: camera.target, yaw: camera.yaw, pitch: camera.pitch, distance: camera.distance };
-  sim = new Simulation(machine, SCENERY);
+  sim = new Simulation(machine, stage.scenery);
   camera.distance = Math.max(camera.distance, 9);
   buildPad();
   if (sim.jammed.length) toast(`${PARTS[sim.jammed[0].type].name} kilitli: hareket ettireceği parça gövdeye de bağlı`);
@@ -276,7 +344,7 @@ function start() {
 function stop() {
   if (!sim) return;
   sim.dispose(); sim = null;
-  Object.assign(camera, buildView);
+  Object.assign(camera, buildView); lastProposal = {};
   bell(784, 0, 0.04, 0.4); bell(523, 0.09, 0.04, 0.5);
   modeChanged();
 }
@@ -302,7 +370,7 @@ function refreshKeys() {
       : tool === 'select' ? [['Shift', 'Birden fazla seç'], ['C', 'Kopyala'], ['G', 'Taşı'], ['Delete', 'Sil'], run]
         : tool === 'paint' ? [['Sol tık', 'Boya'], run]
           : tool === 'delete' ? [['Sol tık', 'Sil'], run]
-            : [['Sol tık', 'Yerleştir'], ['R', 'Döndür'], ['Sağ tık', 'Sil'], run];
+            : [['Sol tık', 'Yerleştir'], ['R', 'Döndür'], ...(lego() ? [['T', 'Kaydır']] : []), ['Sağ tık', 'Sil'], run];
   $('#keys').replaceChildren(...list.flatMap(([k, t]) => { const e = document.createElement('kbd'); e.textContent = k; return [e, ` ${t} `]; }));
 }
 
@@ -324,31 +392,47 @@ const ICONS = {
   paint: '<path d="M19 13l-4-4L26 3c2 0 3 1 3 3z" fill="#f5d08a"/><path d="M15 9l8 8-3 3-8-8z" fill="#fff"/><path d="M12 12l8 8c-1 6-8 9-16 8 3-3 2-6 3-10 1-3 3-5 5-6z" fill="#eba9b2"/>',
   delete: '<path d="M8 10h16l-1.500 17h-13zM5 10h22M12.500 10V5.500h7V10" fill="#eda78d"/>',
   turn: '<path d="M26 16a10 10 0 1 1-3.200-7.300M23.500 3v6h-6"/>',
+  slide: '<path d="M3 16h26M8 10l-6 6 6 6M24 10l6 6-6 6"/>',
   undo: '<path d="M10 5L4 11l6 6M4 11h14a8 8 0 0 1 0 16h-6"/>',
 };
 function buildTools() {
-  const nav = $('#tools');
+  const nav = $('#tools'); nav.replaceChildren();
+  $('#kinds').replaceChildren(...(lego() ? Object.keys(KINDS) : []).map((id) => {
+    const b = document.createElement('button');
+    b.className = 'chip'; b.textContent = KINDS[id]; b.setAttribute('aria-pressed', id === kind);
+    b.onclick = () => setTool(MODES.lego.kinds[id][0]);
+    return b;
+  }));
+  $('#kinds [aria-pressed=true]')?.scrollIntoView({ block: 'nearest', inline: 'center' });
   const button = (id, name, key, action, mode) => {
     const b = document.createElement('button');
-    b.className = 'tool'; b.innerHTML = `${svg(ICONS[id])}<span>${name}</span><small>${key}</small>`;
+    b.className = 'tool'; b.innerHTML = `${LEGO[id] ? `<img src="${legoPicture(id)}" alt="">` : svg(ICONS[id])}<span>${name}</span><small>${key}</small>`;
     if (mode) { b.dataset.tool = id; b.setAttribute('aria-pressed', id === tool); }
     b.onclick = action; nav.append(b);
   };
-  Object.entries(PARTS).forEach(([id, p], i) => button(id, p.name, i < 10 ? (i + 1) % 10 : '', () => setTool(id), true));
+  partIds().forEach((id, i) => button(id, PARTS[id].name, i < 10 ? (i + 1) % 10 : '', () => setTool(id), true));
   nav.append(document.createElement('hr'));
   button('select', 'Seç', 'V', () => setTool('select'), true);
   button('paint', 'Boya', 'B', () => setTool('paint'), true);
   button('delete', 'Sil', 'X', () => setTool('delete'), true);
   button('turn', 'Döndür', 'R', rotatePart);
+  if (lego()) button('slide', 'Kaydır', 'T', slidePart);
   button('undo', 'Geri al', '', undo);
 }
 function setTool(id) {
   cancelStamp();
-  tool = id; turn = 0; adding = false;
+  if (LEGO[id]) kind = LEGO[id].kind;
+  if (body.dataset.kind !== mode + kind) { body.dataset.kind = mode + kind; buildTools(); }
+  tool = id; turn = slide = 0; adding = false;
   if (id !== 'select') selection = [];
   select(selection);
   document.querySelectorAll('[data-tool]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.tool === id));
   $(`[data-tool=${id}]`).scrollIntoView({ block: 'nearest', inline: 'center' });
+}
+function slidePart() {
+  if (stamp || !PARTS[tool]) return toast('Kaydırmak için önce bir parça seç');
+  slide++;
+  if (body.classList.contains('touch')) toast('Sonraki parça bir delik kaydırıldı');
 }
 function rotatePart() {
   if (stamp) { stamp.parts = rotateParts(stamp.parts); return; }
@@ -395,7 +479,7 @@ function refreshContext() {
     items.push(b); return b;
   };
   const label = (text) => { const e = document.createElement('span'); e.textContent = text; items.push(e); };
-  const swatches = (current, choose) => [...COLORS.keys(), null].forEach((i) => {
+  const swatches = (current, choose) => [...[...COLORS.keys()].filter((i) => !!COLORS[i].lego === lego()), null].forEach((i) => {
     const b = document.createElement('button');
     b.className = 'swatch'; b.ariaLabel = b.title = i === null ? 'Kendi rengi' : COLORS[i].name;
     if (i === null) b.classList.add('original'); else b.style.background = `rgb(${COLORS[i].rgb.map((v) => Math.round(v * 255))})`;
@@ -415,10 +499,38 @@ function refreshContext() {
       swatches(undefined, (i) => colour(selection, i));
     }
   }
+  // What the part is called in real life, and where to find it.
+  const real = LEGO[selection[0]?.type ?? tool];
+  if (real && !stamp) { label(`LEGO ${real.ids.join(' + ')} · ${real.real}`); items.push(...realLinks(real)); }
   refreshKeys();
   bar.hidden = !items.length;
   bar.replaceChildren(...items);
 }
+function realLinks(part) {
+  const shops = partLinks(part), list = shops.map(({ id, url }) => [shops.length > 1 ? `BrickLink ${id}` : 'BrickLink', url]);
+  return [...list, ['LEGO.com', officialLink(part)]].map(([text, url]) => {
+    const a = document.createElement('a');
+    a.className = 'chip'; a.textContent = `${text} ↗`; a.href = url; a.target = '_blank'; a.rel = 'noopener noreferrer';
+    return a;
+  });
+}
+// Everything needed to build the machine on a real table.
+function openPartList() {
+  const count = new Map(), order = Object.keys(LEGO), make = (tag, text = '') => { const e = document.createElement(tag); e.textContent = text; return e; };
+  for (const p of machine.parts) if (isLego(p)) count.set(p.type, (count.get(p.type) ?? 0) + 1);
+  $('#parts-note').textContent = machine.parts.length ? `Toplam ${machine.parts.length} parça. Renkler ve gerçek motorların kumandası ile pil kutusu listede yok.` : 'Makinede henüz parça yok.';
+  $('#part-list').replaceChildren(...[...count].sort((a, b) => order.indexOf(a[0]) - order.indexOf(b[0])).map(([type, n]) => {
+    const row = make('li'), picture = make('img'), links = make('div'), part = LEGO[type];
+    picture.src = legoPicture(type); picture.alt = '';
+    links.append(...realLinks(part));
+    row.append(picture, make('strong', `${n} × ${part.name}`), make('small', `${part.ids.join(' + ')} · ${part.real}`), links);
+    return row;
+  }));
+  pause.close(); $('#parts').showModal();
+}
+$('#open-parts').onclick = openPartList;
+$('#close-parts').onclick = () => $('#parts').close();
+
 function refreshSettings() {
   const parts = tuned(), [p] = parts, { sliders } = SETTINGS[p.type], name = PARTS[p.type].name;
   buildSettings(p.type);
@@ -432,15 +544,15 @@ const pause = $('#pause');
 function openPause(fromMenu) {
   $('#machine-actions').hidden = $('#to-menu').hidden = fromMenu;
   $('#resume').textContent = fromMenu ? 'Kapat' : 'Devam et';
-  keys.clear(); releaseControls(); pause.showModal();
+  keys.clear(); releaseControls(); refreshArea(); pause.showModal();
 }
 const dialogOpen = () => !!$('dialog[open]');
 
 // ---------- saved machines ----------
 const garage = $('#garage');
 function takePicture() {
-  const cells = machine.parts.flatMap(cellsOf), lo = [0, 1, 2].map((a) => Math.min(...cells.map((c) => c[a]))), hi = [0, 1, 2].map((a) => Math.max(...cells.map((c) => c[a])));
-  const focus = [0, 1, 2].map((a) => ((lo[a] + hi[a]) / 2 + (a === 1 ? 0.5 : 0)) * CELL), size = Math.hypot(...hi.map((v, a) => v - lo[a] + 1)) * CELL;
+  const [lo, hi] = wholeBox();
+  const focus = [0, 1, 2].map((a) => ((lo[a] + hi[a]) / 2 + (a === 1 ? 0.5 : 0)) * CELL), size = Math.hypot(...hi.map((v, a) => v - lo[a])) * CELL;
   const view = cameraBasis(215, 22);
   renderer.beginDynamic(); drawMachine();
   renderer.render(stage, { ...view, pos: mad(focus, view.f, -size * 1.35), fov: 45 }, focus);
@@ -463,7 +575,10 @@ function listMachines() {
     const row = make('li'), picture = make('img'), actions = make('div'), open = make('button', 'Aç'), remove = make('button', 'Sil');
     picture.alt = ''; if (m.picture) picture.src = m.picture;
     open.className = remove.className = 'chip';
-    open.onclick = () => { garage.close(); replaceMachine(m.parts); openName = m.name; toast(`${m.name} açıldı`); };
+    open.onclick = async () => {
+      if (!await enterMode(isLego(m.parts[0]) ? 'lego' : 'classic')) { $('#garage-note').textContent = 'Lego parçaları yüklenemedi. Bağlantını kontrol edip tekrar dene.'; return; }
+      garage.close(); replaceMachine(m.parts); openName = m.name; toast(`${m.name} açıldı`);
+    };
     remove.onclick = () => {
       if (!remove.dataset.sure) { remove.dataset.sure = 1; remove.textContent = 'Emin misin?'; return; }
       const ok = writeGarage(readGarage().filter((x) => !sameName(x.name, m.name)));
@@ -472,7 +587,7 @@ function listMachines() {
       listMachines();
     };
     actions.append(open, remove);
-    row.append(picture, make('strong', m.name), actions, make('small', `${m.parts.length} parça`));
+    row.append(picture, make('strong', m.name), actions, make('small', `${isLego(m.parts[0]) ? 'Lego, ' : ''}${m.parts.length} parça`));
     return row;
   }));
   refreshSave();
@@ -492,13 +607,14 @@ $('#save-form').onsubmit = (e) => {
 $('#open-garage').onclick = openGarage;
 $('#close-garage').onclick = () => garage.close();
 
-$('#start').onclick = () => { sound(); go('game'); };
+$('#start').onclick = () => { sound(); go('game', 'classic'); };
+$('#start-lego').onclick = () => { sound(); go('game', 'lego'); };
 $('#menu-help').onclick = () => openPause(true);
 $('#open-pause').onclick = () => openPause(false);
 $('#resume').onclick = () => pause.close();
 $('#to-menu').onclick = () => { pause.close(); go('menu'); };
 function buildSamples() {
-  $('#samples').append(...SAMPLES.map((s) => {
+  $('#samples').replaceChildren(...MODES[mode].samples.map((s) => {
     const b = document.createElement('button');
     b.className = 'chip'; b.textContent = s.name; b.dataset.sample = s.name;
     b.onclick = () => { pause.close(); replaceMachine(s.parts()); openName = ''; toast(`${s.name}: ${s.hint}`, 5000); };
@@ -515,7 +631,7 @@ addEventListener('keydown', (e) => {
   if (screenName() !== 'game' || dialogOpen()) return;
   if ((e.ctrlKey || e.metaKey) && (e.code === 'KeyZ' || e.code === 'KeyY')) { e.preventDefault(); return e.code === 'KeyY' || e.shiftKey ? redo() : undo(); }
   if (e.ctrlKey || e.metaKey || e.altKey) return;
-  const control = e.target.closest?.('button, input');
+  const control = e.target.closest?.('button, input, a');
   if (control && (e.code === 'Space' || e.code === 'Enter' || e.code.startsWith('Arrow'))) return;
   if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault();
   keys.add(e.code);
@@ -523,9 +639,10 @@ addEventListener('keydown', (e) => {
   if (e.code === 'Space') return toggleRun();
   if (e.code === 'Escape') { e.preventDefault(); return stamp ? cancelStamp() : openPause(false); }
   if (sim) return;
-  const part = e.code.startsWith('Digit') && Object.keys(PARTS)[(+e.code[5] + 9) % 10];
+  const part = e.code.startsWith('Digit') && partIds()[(+e.code[5] + 9) % 10];
   if (part) setTool(part);
   else if (e.code === 'KeyR') rotatePart();
+  else if (e.code === 'KeyT' && lego()) slidePart();
   else if (e.code === 'Delete' && selection.length) removeSelection();
   else if (e.code === 'KeyX' || e.code === 'Delete') setTool('delete');
   else if (e.code === 'KeyB') setTool('paint');
@@ -538,7 +655,7 @@ addEventListener('keyup', (e) => keys.delete(e.code));
 addEventListener('blur', () => { keys.clear(); releaseControls(); });
 
 // ---------- pointer: click uses the tool, drag looks around ----------
-const zoom = (factor) => { camera.distance = clamp(camera.distance * factor, 2.5, 30); };
+const zoom = (factor) => { camera.distance = clamp(camera.distance * factor, 2.5, 60); };
 const pan = (dx, dy) => { const s = camera.distance * 2 * Math.tan(camera.fov * RAD / 2) / canvas.clientHeight; moveTarget(add(scale(camera.r, -dx * s), scale(camera.u, dy * s))); };
 const middle = () => { const [a, b] = [...pointers.values()]; return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, d: Math.hypot(a.x - b.x, a.y - b.y) }; };
 

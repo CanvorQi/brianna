@@ -1,7 +1,7 @@
 // Runs a machine in Rapier. Every rigid group becomes one body, however many parts it has.
 import RAPIER from '../vendor/rapier.mjs';
-import { CELL, DIRS, PARTS, WHEEL_RADIUS, AXLE_RADIUS, BALL_RADIUS, SPRING_TRAVEL, cellsOf, axisOf } from './machine.js';
-import { clamp, moveTowards, nlerp, lerp3, rotate, add, sub, scale, mad, dot, qmul, len, QID, RAD } from './math.js';
+import { CELL, DIRS, PARTS, WHEEL_RADIUS, AXLE_RADIUS, BALL_RADIUS, SPRING_TRAVEL, cellsOf, axisOf, isLego, basisOf } from './machine.js';
+import { clamp, moveTowards, nlerp, lerp3, rotate, quatFromBasis, add, sub, scale, mad, dot, qmul, len, QID, RAD } from './math.js';
 
 export const STEP = 1 / 120;
 const GAP = 0.012;               // keeps neighbouring groups from scraping each other
@@ -41,7 +41,24 @@ function colliderFor(part) {
   if (length) half[axisOf(part.dir)] = length * CELL / 2 - GAP;
   return RAPIER.ColliderDesc.cuboid(...half).setFriction(0.6);
 }
+export const legoQuat = (part) => quatFromBasis(...basisOf(part));
+// The simple shapes a Lego part is made of, each with its place relative to the part's own cell.
+function legoColliders(part) {
+  const { solids, mass, radius } = PARTS[part.type], quat = legoQuat(part), size = (s) => (s.radius ? s.radius ** 2 * s.half : s.half[0] * s.half[1] * s.half[2]);
+  const total = solids.reduce((sum, s) => sum + size(s), 0);
+  return solids.map((s) => {
+    const m = mass * size(s) / total, desc = s.radius
+      ? RAPIER.ColliderDesc.cylinder(s.half * CELL - GAP, s.radius * CELL - GAP * 1.5)
+      : RAPIER.ColliderDesc.cuboid(...s.half.map((v) => v * CELL - GAP));
+    if (radius) {
+      const r = radius * CELL, across = m * r * r / 4 + 0.02;
+      desc.setMassProperties(m, xyz([0, 0, 0]), xyz([across, Math.max(GEAR_INERTIA, m * r * r / 2), across]), xyzw(QID));
+    } else desc.setMass(m);
+    return desc.setFriction(radius && !PARTS[part.type].teeth ? 1.1 : 0.5).setRotation(xyzw(quat)).setTranslation(...rotate(quat, scale(s.centre, CELL)));
+  });
+}
 export function centreOf(part) {
+  if (isLego(part)) return cellToWorld(part.cell);
   const cells = cellsOf(part), sum = [0, 0, 0];
   for (const c of cells) for (let i = 0; i < 3; i++) sum[i] += c[i] / cells.length;
   return cellToWorld(sum);
@@ -85,10 +102,16 @@ export class Simulation {
     const info = machine.analyse();
     this.jammed = info.jammed; this.idle = info.idle; this.looseGears = info.looseGears;
     const byRoot = new Map();
+    // Lego wheels are not whole cells high, so the machine starts with its lowest tyre on the ground.
+    const lift = Math.max(0, ...machine.parts.filter((p) => isLego(p) && PARTS[p.type].radius && axisOf(p.dir) !== 1).map((p) => (PARTS[p.type].radius - p.cell[1] - 0.5) * CELL + 0.01));
     for (const { root, parts } of info.groups) {
       const origin = centreOf(root);
-      const body = this.world.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setTranslation(...origin).setCanSleep(false).setAngularDamping(0.05));
+      const body = this.world.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setTranslation(...add(origin, [0, lift, 0])).setCanSleep(false).setAngularDamping(0.05));
       for (const part of parts) {
+        if (isLego(part)) {
+          for (const desc of legoColliders(part)) { const t = desc.translation; this.world.createCollider(desc.setTranslation(...add([t.x, t.y, t.z], sub(centreOf(part), origin))), body); }
+          continue;
+        }
         const desc = colliderFor(part).setTranslation(...sub(centreOf(part), origin));
         if (!PARTS[part.type].radius) desc.setMass(PARTS[part.type].mass);
         if (PARTS[part.type].symmetric) desc.setRotation(xyzw(AXIS_QUAT[axisOf(part.dir)]));
@@ -96,6 +119,7 @@ export class Simulation {
       }
       const mass = parts.reduce((m, p) => m + PARTS[p.type].mass, 0);
       const entry = this.track(body, origin, { parts, mass });
+      entry.p0 = entry.p1 = entry.pos = add(origin, [0, lift, 0]);
       this.bodies.push(entry); byRoot.set(root, entry);
     }
     for (const j of info.joints) {

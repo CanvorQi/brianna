@@ -1,12 +1,14 @@
 # Brianna yol haritası
 
-Son güncelleme: 29 Aralık 2026. İlk üç aşama bitti, sırada 4. aşama var.
+Son güncelleme: 31 Aralık 2026. İlk üç aşama bitti, sırada 4. aşama var.
 
 ## Biten aşamalar
 
 - [x] **1. Prototip:** blok, kiriş, motor, aks ve tekerle sürülebilen araba
 - [x] **2. Yapım araçları:** döndürme, boyama, çoklu seçim, kopyalama, taşıma, aynalama, geri alma, yineleme, "Makinelerim" kayıtları, oyuna özel simge
 - [x] **3. Makineler:** dişli, büyük dişli, kilit, servo, piston, yay, top; örnek vinç, mancınık ve asansör
+- [x] **Lego modu:** klasik LEGO tuğlaları, plakalar, delikli tuğlalar ve Technic parçaları (kiriş, pim, aks, dişli, bağlantı, teker, motor), BrickLink ve LEGO.com bağlantıları, parça listesi, üç örnek makine
+- [x] **Geniş alan:** yapım alanı 65x65 kare, menüden mod başına 21x21 ile 121x121 arasında ayarlanır; çevredeki sürüş alanı da büyüdü
 
 ## 4. aşama: Araçlar
 
@@ -46,6 +48,8 @@ Sırası henüz belli değil.
 - [ ] Gerçek telefonda denenmedi, yalnızca tarayıcıda telefon boyutunda bakıldı
 - [ ] Çevrimdışı açılış denenmedi. Yalnızca HTTPS'li adreste çalışır
 - [ ] Yineleme yalnızca klavyede var, telefonda düğmesi yok
+- [ ] Lego modunda konik dişliler yalnızca paralel akslarda birbirini çevirir, dik açıda çevirmez
+- [ ] Lego modunda tuğlalar yalnızca dik durur, yan yatırılamaz. Eğimli tuğla, kapı ve pencere henüz yok
 - [ ] Uzayan pistonun çubuğu yalnızca görüntü, başka parçalara çarpmıyor
 
 ## İlk sürümde olmayacaklar

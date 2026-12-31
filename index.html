@@ -39,8 +39,10 @@
   <h1 aria-label="Brianna"></h1>
   <div class="menu-buttons">
     <button id="start" class="btn green">Başla</button>
+    <button id="start-lego" class="btn orange">Lego modu</button>
     <button id="menu-help" class="btn cream">Kontroller</button>
   </div>
+  <p id="menu-note" role="status"></p>
 </main>
 
 <div id="hud">
@@ -52,6 +54,7 @@
     <button id="run" class="btn green">Çalıştır</button>
   </div>
   <div id="context" role="toolbar" aria-label="Araç seçenekleri" hidden></div>
+  <div id="kinds" role="toolbar" aria-label="Lego parça türleri"></div>
   <nav id="tools" aria-label="Parçalar ve araçlar"></nav>
   <aside id="motor" aria-label="Parça ayarları" hidden>
     <header><h2>Motor</h2><button id="close-motor" class="btn small">Kapat</button></header>
@@ -70,12 +73,17 @@
   <div id="machine-actions">
     <p>Örnek makineler</p>
     <div id="samples" class="chips"></div>
+    <label id="area-row"><span>Alan boyutu</span><output id="area-size" for="area"></output><input id="area" type="range" step="1"></label>
+    <p id="area-note" role="status"></p>
+    <button id="open-parts" class="btn lego-only">Gerçek parça listesi</button>
     <button id="clear" class="btn orange">Hepsini sil</button>
   </div>
+  <p class="lego-only lego-help">Tuğlalar ve plakalar çıtçıtlarından üst üste geçer. Delikli parçalar değince yapışmaz: iki deliği üst üste getir, içinden pim ya da aks geçir. Aks yuvarlak delikte döner, artı delikte kilitlenir.</p>
   <dl class="for-keys">
     <dt>1–9, 0</dt><dd>Parça seç</dd>
     <dt>Sol tık</dt><dd>Parçayı yerleştir</dd>
     <dt>R</dt><dd>Parçayı döndür</dd>
+    <dt class="lego-only">T</dt><dd class="lego-only">Parçayı başka deliğe kaydır</dd>
     <dt>Sağ tık veya X</dt><dd>Sil</dd>
     <dt>V</dt><dd>Seç (Shift ile birden fazla)</dd>
     <dt>C, G, Delete</dt><dd>Seçileni kopyala, taşı, sil</dd>
@@ -107,6 +115,14 @@
   <p id="garage-note" role="status"></p>
   <ul id="machines"></ul>
   <button id="close-garage" class="btn">Kapat</button>
+</dialog>
+
+<dialog id="parts">
+  <h2>Gerçek parça listesi</h2>
+  <p id="parts-note"></p>
+  <ul id="part-list"></ul>
+  <p class="legal">3B şekiller: <a href="https://www.ldraw.org" target="_blank" rel="noopener noreferrer">LDraw parça kütüphanesi</a>, <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a>, <a href="assets/lego-authors.txt" target="_blank">yazarlar</a>. LEGO®, LEGO Group'un tescilli markasıdır. Bu oyun LEGO Group tarafından desteklenmez ya da onaylanmaz.</p>
+  <button id="close-parts" class="btn">Kapat</button>
 </dialog>
 
 <div id="wipe" aria-hidden="true"></div>

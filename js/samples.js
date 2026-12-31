@@ -33,3 +33,54 @@ export const SAMPLES = [
   { name: 'Mancınık', parts: catapult, hint: 'Q tuşuna basılı tut, topu fırlat' },
   { name: 'Asansör', parts: elevator, hint: 'Q yukarı, E aşağı' },
 ];
+
+// ---------- Lego mode ----------
+const lego = (id, cell, dir, more = {}) => ({ type: `t${id}`, cell, dir, ...more });
+// Two motors side by side, each driving one rear wheel through an 8 to 24 tooth gear pair.
+const legoCar = () => [1, -1].flatMap((s) => {
+  const out = s > 0 ? 0 : 1, y = 2, at = (x, z) => [x * s, y, z * s], own = (x, z) => [x * s, y, z];
+  return [
+    lego('22169', at(4, 2), out, { spin: 1, speed: 14, torque: 60, reverse: true }),
+    lego('41239', [5 * s, y, -4], 4, { spin: 1, color: 10 }),
+    lego('2780', at(4, 1), out), lego('2780', at(4, 3), out),
+    lego('6558', at(3, -1), out), lego('6558', at(3, -3), out),
+    lego('4519', at(4, 2), out), lego('10928', at(6, 2), 0),
+    lego('3706', own(4, 0), out), lego('3648', own(6, 0), 0), lego('56145', own(8, 0), out),
+    lego('32073', own(5, 7), out), lego('3713', own(6, 7), 0), lego('56145', own(8, 7), out),
+  ];
+});
+// One motor lifting an arm through an 8 to 40 tooth gear pair: slow, but five times as strong.
+const legoArm = () => [
+  lego('22169', [4, 1, 0], 0, { speed: 6, torque: 80, control: 'keys' }),
+  lego('32525', [5, 0, 0], 2, { spin: 1 }), lego('6558', [4, 0, 0], 0), lego('2780', [4, 2, 0], 0),
+  lego('32278', [6, 0, -7], 4, { spin: 1 }), lego('32278', [-4, 0, -7], 4, { spin: 1 }), lego('2780', [-3, 0, 0], 1),
+  lego('4519', [4, 1, 0], 0), lego('10928', [6, 1, 0], 0),
+  lego('3706', [4, 4, 0], 0), lego('3649', [6, 4, 0], 0),
+  lego('32140', [7, 4, 0], 4, { spin: 1 }), lego('40490', [8, 4, 1], 4, { spin: 1, color: 9 }), lego('2780', [7, 4, 1], 0), lego('2780', [7, 4, 3], 0),
+];
+// Technic bricks as a chassis, ordinary bricks on top. Their holes sit between the studs, so all
+// studs stand half a cell off along the car.
+const upright = (id, x, y, z, more) => lego(id, [x, y, z], 2, more), across = { spin: 1 };
+const brickTruck = () => [
+  ...[1, -1].flatMap((s) => {
+    const out = s > 0 ? 0 : 1, at = (x, z) => [x * s, 2, z * s], own = (x, z) => [x * s, 2, z], x = 5 * s;
+    return [
+      lego('22169', at(4, 2), out, { spin: 1, speed: 14, torque: 120, reverse: true }), upright('3703', x, 1.8, 4, { color: 14 }),
+      lego('2780', at(4, 1), out), lego('2780', at(4, 3), out), lego('6558', at(3, -1), out), lego('6558', at(3, -3), out),
+      lego('4519', at(4, 2), out), lego('10928', at(6, 2), 0),
+      lego('3706', own(4, 0), out), lego('3648', own(6, 0), 0), lego('56145', own(8, 0), out),
+      lego('32073', own(5, 8), out), lego('3713', own(6, 8), 0), lego('56145', own(8, 8), out),
+      upright('3008', x, 3, 0, { color: 8 }), upright('3008', x, 3, 8, { color: 8 }),
+      upright('3010', x, 4.2, -2, { color: 8 }), upright('3008', x, 4.2, 4, { color: 8 }), upright('3010', x, 4.2, 10, { color: 8 }),
+    ];
+  }),
+  // Two bridges tie the sides together: 8 and 3 studs long, joined by a brick over the seam.
+  ...[-3, 11].flatMap((z) => [upright('3034', -1.5, 5.4, z, { ...across, color: 9 }), upright('3021', 4, 5.4, z, { ...across, color: 9 }), upright('3001', 2.5, 5.8, z, { ...across, color: 10 })]),
+  upright('3001', -2.5, 5.8, 11, { ...across, color: 10 }), upright('3003', -3.5, 5.8, -3, { color: 10 }),
+  upright('3007', -0.5, 7, 11, { ...across, color: 13 }),
+];
+export const LEGO_SAMPLES = [
+  { name: 'Tuğla kamyon', parts: brickTruck, hint: 'WASD ile sür. Delikli tuğlalar motorlarla klasik tuğlaları birleştirir' },
+  { name: 'Technic araba', parts: legoCar, hint: 'WASD ile sür. Arka tekerleri 8 ve 24 dişli çiftleri çevirir' },
+  { name: 'Dişli kol', parts: legoArm, hint: 'Q / E kolu kaldırır, indirir. 8 ve 40 dişli gücü beş katına çıkarır' },
+];

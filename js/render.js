@@ -253,6 +253,12 @@ export class Renderer {
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
   }
 
+  // Makes a mesh available to push() after start-up.
+  addMesh(name, vertices, indices) {
+    this.meshes[name] = this.mesh(vertices, indices);
+    this.dynamic[name] = this.batch(name, 16, true); this.dynamicGlass[name] = this.batch(name, 4, true);
+  }
+
   program(vs, fs) {
     const gl = this.gl, p = gl.createProgram();
     for (const [type, src] of [[gl.VERTEX_SHADER, vs], [gl.FRAGMENT_SHADER, fs]]) {
@@ -298,6 +304,7 @@ export class Renderer {
     gl.bindVertexArray(null);
     return b;
   }
+  discard(b) { this.gl.deleteBuffer(b.buffer); this.gl.deleteVertexArray(b.vao); }
   upload(b) {
     this.gl.bindBuffer(this.gl.ARRAY_BUFFER, b.buffer);
     this.gl.bufferSubData(this.gl.ARRAY_BUFFER, 0, b.data, 0, b.count * STRIDE);
@@ -314,7 +321,7 @@ export class Renderer {
     const set = material.glass ? this.dynamicGlass : this.dynamic;
     const bigger = this.batch(mesh, b.capacity * 2, true);
     bigger.data.set(b.data); bigger.count = b.count;
-    this.gl.deleteBuffer(b.buffer); this.gl.deleteVertexArray(b.vao);
+    this.discard(b);
     set[mesh] = bigger;
     writeInstance(bigger.data, bigger.count++, matrix, material);
   }

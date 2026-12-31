@@ -10,7 +10,7 @@ const PORT = 5173; // keep fixed: the browser stores saved machines per address,
 const URL_ = `http://localhost:${PORT}/`;
 const TYPES = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css',
-  '.png': 'image/png', '.svg': 'image/svg+xml', '.ttf': 'font/ttf', '.webmanifest': 'application/manifest+json',
+  '.png': 'image/png', '.svg': 'image/svg+xml', '.txt': 'text/plain; charset=utf-8', '.ttf': 'font/ttf', '.webmanifest': 'application/manifest+json',
 };
 const open = () => { if (!process.argv.includes('--no-open')) exec(`start "" "${URL_}"`); };
 

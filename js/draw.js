@@ -1,8 +1,9 @@
 // What each part looks like. Shapes are modelled in cell units with +Y along the part's direction.
-import { mmul, qmul, trs, quatUpForward, axisX, axisY, axisZ, sub, QID } from './math.js';
+import { mmul, qmul, trs, quatUpForward, axisX, axisY, axisZ, sub, cross, norm, rotate, QID } from './math.js';
 import { prepareMaterial } from './render.js';
-import { CELL, COLORS, DIRS, PARTS, cellsOf, axisOf } from './machine.js';
-import { AXIS_QUAT, centreOf } from './sim.js';
+import { CELL, COLORS, DIRS, PARTS, cellsOf, axisOf, isLego } from './machine.js';
+import { AXIS_QUAT, centreOf, legoQuat } from './sim.js';
+import { LEGO_COLORS, readMeshes } from './lego.js';
 
 const mat = (c, s, extra) => prepareMaterial({ c, s, r: 0.5, g: 0.45, h: 0.2, ...extra });
 const M = {
@@ -81,8 +82,54 @@ function halfTooth(part) {
   const a = axisOf(part.dir), odd = (part.cell[(a + 1) % 3] + part.cell[(a + 2) % 3]) & 1;
   return odd !== (radius > 1 ? 1 : 0) ? 180 / (radius * 16) : 0;
 }
+// ---------- Lego parts: real shapes, loaded the first time Lego mode opens ----------
+const PLASTIC = Object.fromEntries(Object.entries(LEGO_COLORS).map(([k, rgb]) => [k, mat(rgb, rgb.map((v, i) => v * [0.62, 0.58, 0.72][i]), { g: 0.7 })]));
+let legoMeshes = null;
+export async function loadLego(renderer) {
+  if (legoMeshes) return;
+  const answer = await fetch('assets/lego.bin');
+  if (!answer.ok) throw new Error(`lego.bin: ${answer.status}`);
+  const meshes = readMeshes(await answer.arrayBuffer());
+  for (const type in meshes) meshes[type].forEach((m, i) => renderer.addMesh(`${type}/${i}`, m.v, m.idx));
+  legoMeshes = meshes;
+}
+const pictures = new Map();
+// Small picture of a part, painted straight from its triangles, farthest first.
+export function legoPicture(type) {
+  if (pictures.has(type)) return pictures.get(type);
+  const size = 96, canvas = document.createElement('canvas'), g = canvas.getContext('2d'), faces = [];
+  canvas.width = canvas.height = size;
+  const view = qmul(axisX(-28), qmul(axisY(38), PARTS[type].drive || PARTS[type].upright ? QID : axisZ(-58)));
+  for (const m of legoMeshes[type]) {
+    const rgb = LEGO_COLORS[m.colour === 16 ? PARTS[type].color : m.colour], p = [];
+    for (let i = 0; i < m.v.length; i += 6) p.push(rotate(view, [m.v[i], m.v[i + 1], m.v[i + 2]]));
+    for (let i = 0; i < m.idx.length; i += 3) {
+      const [a, b, c] = [p[m.idx[i]], p[m.idx[i + 1]], p[m.idx[i + 2]]], n = norm(cross(sub(b, a), sub(c, a)));
+      if (n[2] < 0) faces.push({ a, b, c, z: a[2] + b[2] + c[2], rgb: rgb.map((v) => Math.round(255 * Math.min(1, 0.06 + v * (0.62 + 0.5 * Math.max(0, n[1] * 0.75 - n[2] * 0.55 - n[0] * 0.35))))) });
+    }
+  }
+  const span = [0, 1].map((k) => { const all = faces.flatMap((f) => [f.a[k], f.b[k], f.c[k]]); return [all.reduce((x, y) => Math.min(x, y)), all.reduce((x, y) => Math.max(x, y))]; });
+  const zoom = (size - 6) / Math.max(2, ...span.map(([lo, hi]) => hi - lo)), at = (p) => [size / 2 + (p[0] - (span[0][0] + span[0][1]) / 2) * zoom, size / 2 - (p[1] - (span[1][0] + span[1][1]) / 2) * zoom];
+  g.lineWidth = 0.7; g.lineJoin = 'round';
+  for (const f of faces.sort((a, b) => b.z - a.z)) {
+    g.fillStyle = g.strokeStyle = `rgb(${f.rgb})`; g.beginPath();
+    g.moveTo(...at(f.a)); g.lineTo(...at(f.b)); g.lineTo(...at(f.c)); g.closePath(); g.fill(); g.stroke();
+  }
+  pictures.set(type, canvas.toDataURL());
+  return pictures.get(type);
+}
+function legoShapes(part) {
+  const { teeth, color } = PARTS[part.type], matrix = trs([0, 0, 0], qmul(legoQuat(part), axisY(part.half ? 180 / teeth : 0)), [CELL, CELL, CELL]);
+  return legoMeshes[part.type].map((m, i) => ({ mesh: `${part.type}/${i}`, matrix, material: m.colour === 16 ? PAINT[part.color]?.[0] ?? PLASTIC[color] : PLASTIC[m.colour] }));
+}
+
 const cache = new Map();
 function shapes(part) {
+  if (isLego(part)) {
+    const key = [part.type, part.dir, part.spin, part.color, part.half].join();
+    if (!cache.has(key)) cache.set(key, legoShapes(part));
+    return cache.get(key);
+  }
   const tooth = halfTooth(part), key = [part.type, part.dir, part.color, tooth].join();
   if (!cache.has(key)) {
     const d = DIRS[part.dir], face = quatUpForward(d, d[2] ? [0, 1, 0] : [0, 0, 1]), turn = trs([0, 0, 0], qmul(face, axisY(tooth)), [CELL, CELL, CELL]);
@@ -108,9 +155,17 @@ export function drawPart(renderer, part, body = null, slide = 0) {
 }
 export function drawGhost(renderer, part, material) {
   const base = trs(centreOf(part), QID, ONE);
-  for (const s of shapes(part).slice(0, SHAPES[part.type].ghost)) renderer.push(s.mesh, mmul(base, s.matrix), material);
+  for (const s of shapes(part).slice(0, SHAPES[part.type]?.ghost)) renderer.push(s.mesh, mmul(base, s.matrix), material);
 }
 export function drawHighlight(renderer, part, material) {
+  if (isLego(part)) {
+    const base = trs(centreOf(part), legoQuat(part), [CELL, CELL, CELL]);
+    for (const { centre, half, radius } of PARTS[part.type].solids) {
+      if (radius) renderer.push('cylinder', mmul(base, trs(centre, QID, [radius * 2 + 0.24, half + 0.06, radius * 2 + 0.24])), material);
+      else renderer.push('cube', mmul(base, trs(centre, QID, half.map((v) => v * 2 + 0.12))), material);
+    }
+    return;
+  }
   const cells = cellsOf(part), size = [0, 1, 2].map((i) => (Math.max(...cells.map((c) => c[i])) - Math.min(...cells.map((c) => c[i])) + 1.12) * CELL);
   if (part.type === 'wheel' || part.type === 'bigGear') renderer.push('tyre', trs(centreOf(part), AXIS_QUAT[part.dir >> 1], [3.1 * CELL, 1.12 * CELL, 3.1 * CELL]), material);
   else renderer.push('cube', trs(centreOf(part), QID, size), material);

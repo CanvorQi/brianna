@@ -1,0 +1,40 @@
+The 3D shapes in lego.bin come from the LDraw Parts Library (https://www.ldraw.org),
+licensed CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). They were converted to a
+compact mesh format, leaving out the logo relief on the motors. Authors:
+
+Adriano Aicardi
+Alex Taylor
+Chris Dee
+Daniele Benedettelli
+Donald Sutter
+Franklin W. Cain
+Gerald Lasser
+Guy Vivan
+Ishino Keiichiro
+J.C. Tchang
+James Jessiman
+Jeff Boen
+Jens Brühl
+Jonathan P. Brown
+Lance Hopenwasser
+Magnus Forsberg
+Marc Klein
+Mark Kennedy
+Massimo Maso
+Max Martin Richter
+Max Murtazin
+Michael Heidemann
+Niels Karsdorp
+Orion Pobursky
+Owen Burgoyne
+Paul Easter
+Philippe Hurbain
+Remco Braak
+Ross Crawford
+Santeri Piippo
+Steffen
+Steve Bliss
+Takeshi Takahashi
+Tim Gould
+Tore Eriksson
+Willy Tschager

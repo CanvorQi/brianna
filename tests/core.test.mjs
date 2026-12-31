@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Machine, sampleCar } from '../js/machine.js';
+import { Machine, sampleCar, CELL } from '../js/machine.js';
 import { Simulation, loadPhysics, STEP } from '../js/sim.js';
-import { SCENERY } from '../js/stage.js';
+import { sceneryFor, PAD_SIZES } from '../js/stage.js';
 
 await loadPhysics();
 const run = (sim, seconds, input = {}) => { for (let t = 0; t < seconds; t += STEP) sim.update(STEP, input); };
@@ -35,12 +35,12 @@ test('drives forward and backward in a straight line', () => {
 });
 
 test('climbs the hump on the test field and lands upright', () => {
-  const parts = sampleCar().map((p) => ({ ...p, cell: [p.cell[0] + 15, p.cell[1], p.cell[2] + 8] }));
-  const sim = new Simulation(new Machine(parts), SCENERY);
+  const parts = sampleCar().map((p) => ({ ...p, cell: [p.cell[0] + 15, p.cell[1], p.cell[2] + 32] }));
+  const sim = new Simulation(new Machine(parts), sceneryFor(PAD_SIZES.usual));
   let top = 0;
   for (let i = 0; i < 50; i++) { run(sim, 0.1, { drive: 1 }); top = Math.max(top, sim.main.pos[1]); }
   assert.ok(top > sim.main.origin[1] + 1, `only reached ${top}`);
-  assert.ok(sim.main.pos[2] > 21); assert.ok(upright(sim) > 0.9);
+  assert.ok(sim.main.pos[2] > 33); assert.ok(upright(sim) > 0.9);
 });
 
 test('steers right with positive steer, left with negative', () => {
@@ -99,4 +99,13 @@ test('raycast returns the face that was hit', () => {
   const hit = m.raycast([5, 0, 0], [-1, 0, 0]);
   assert.equal(hit.normal, 0); assert.equal(hit.t, 4.5);
   assert.equal(m.raycast([5, 2, 0], [-1, 0, 0]), null);
+});
+
+test('scenery stays off the build pad at every size', () => {
+  for (let pad = PAD_SIZES.min; pad <= PAD_SIZES.max; pad++) {
+    const edge = (pad + 0.5) * CELL, { humps, loose, fixed } = sceneryFor(pad);
+    assert.ok(humps.every((h) => h.pos[2] - h.size[2] / 2 > edge + 2)); assert.ok(loose.every((l) => l.pos[2] - l.half[2] > edge + 2));
+    assert.ok(fixed.every((f) => Math.hypot(f.pos[0], f.pos[2]) > edge * Math.SQRT2 + 5));
+    assert.ok(fixed.every((f) => Math.hypot(f.pos[0] - humps[0].pos[0], f.pos[2] - humps[0].pos[2]) > 7));
+  }
 });
