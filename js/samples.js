@@ -1,5 +1,5 @@
 // Ready-made machines from the menu.
-import { sampleCar } from './machine.js';
+import { sampleCar, rotateParts } from './machine.js';
 
 const block = (x, y, z, color) => ({ type: 'block', cell: [x, y, z], dir: 0, ...(color !== undefined && { color }) });
 const beam = (x, y, z, dir, color) => ({ type: 'beam', cell: [x, y, z], dir, ...(color !== undefined && { color }) });
@@ -123,4 +123,48 @@ export const LEGO_SAMPLES = [
   { name: 'Tuğla kamyon', parts: brickTruck, hint: 'WASD ile sür. Delikli tuğlalar motorlarla klasik tuğlaları birleştirir' },
   { name: 'Technic araba', parts: legoCar, hint: 'WASD ile sür. Arka tekerleri 8 ve 24 dişli çiftleri çevirir' },
   { name: 'Dişli kol', parts: legoArm, hint: 'Q / E kolu kaldırır, indirir. 8 ve 40 dişli gücü beş katına çıkarır' },
+];
+
+// ---------- crash mode: cars built to be wrecked, set up in scenes ----------
+const place = (parts, dx, dz, turns = 0) => {
+  let out = parts;
+  for (let i = 0; i < turns; i++) out = rotateParts(out);
+  return out.map((p) => ({ ...p, cell: [p.cell[0] + dx, p.cell[1], p.cell[2] + dz] }));
+};
+// A chassis of beams `rows` long, 3 wide, with a driven wheel pair at each of `axles`; nose towards +z.
+const chassis = (rows, axles, motor, color) => [
+  ...[-1, 0, 1].flatMap((x) => Array.from({ length: rows }, (_, i) => beam(x, 1, -2 + i * 4, 4, color))),
+  ...axles.flatMap((z) => [1, -1].flatMap((s) => [{ type: 'motor', cell: [2 * s, 1, z], dir: s > 0 ? 0 : 1, ...motor }, { type: 'wheel', cell: [3 * s, 1, z], dir: 0 }])),
+];
+const row = (y, z, color, xs = [-1, 0, 1]) => xs.map((x) => block(x, y, z, color));
+// Small and quick, with a bumper all round.
+const bumperCar = (color = 0) => [
+  ...chassis(1, [-2, 1], { speed: 18, torque: 50 }, color), ...row(1, 2, 7), ...row(1, -3, 7),
+  ...row(2, -1, color), ...row(2, 0, color), ...row(3, -1, color),
+];
+// Heavy: three axles, a tall cab and a load of blocks.
+const truck = () => [
+  ...chassis(2, [-2, 1, 5], { speed: 9, torque: 120 }, 4), ...row(1, 6, 7),
+  ...[2, 3, 4].flatMap((y) => [...row(y, 5, 3), ...row(y, 4, 3)]),
+  ...[-2, -1, 0, 1, 2].flatMap((z) => [...row(2, z, 1), ...(z < 2 ? row(3, z, 1) : [])]),
+];
+// Long and low, very fast, with a rear wing on two posts.
+const racer = () => [
+  ...chassis(2, [-1, 4], { speed: 28, torque: 40 }, 0), ...row(1, 6, 0),
+  ...row(2, 3, 0), ...row(2, 2, 0), ...row(2, 1, 0),
+  block(-1, 2, -2, 7), block(1, 2, -2, 7), ...row(3, -2, 7),
+];
+// Twelve cells long and hollow: lots to break.
+const bus = () => [
+  ...chassis(3, [-1, 7], { speed: 12, torque: 120 }, 6),
+  ...[2, 3].flatMap((y) => Array.from({ length: 12 }, (_, i) => i - 2).flatMap((z) => (z === -2 || z === 9 ? row(y, z, 6) : [block(-1, y, z, y === 3 ? 5 : 6), block(1, y, z, y === 3 ? 5 : 6)]))),
+  ...Array.from({ length: 12 }, (_, i) => i - 2).flatMap((z) => row(4, z, 6)),
+];
+
+export const CRASH_SAMPLES = [
+  { name: 'Kafa kafaya', parts: () => [...place(bumperCar(0), 0, -12), ...place(bumperCar(5), 0, 12, 2)], hint: 'İkisini de seç (V, Shift ile), hızı ayarla ve çalıştır' },
+  { name: 'Kamyon ve araba', parts: () => [...place(truck(), 0, -16), ...place(bumperCar(2), 0, 12, 2)], hint: 'İkisini seç ya da birini seçip ötekini kendin sür' },
+  { name: 'Yandan çarpma', parts: () => [...place(bus(), 4, 2, 1), ...place(racer(), 0, -24)], hint: 'Yarış arabasını seç, 90 km/sa ile otobüse yolla' },
+  { name: 'Zincirleme', parts: () => [...place(bumperCar(1), 0, 12), ...place(bumperCar(4), 0, 4), ...place(truck(), 0, -16)], hint: 'Kamyonu seç ve öndekilere çarptır' },
+  { name: 'Duvara', parts: () => place(racer(), 0, 0), hint: 'Tam gaz sür ya da seçip 90 km/sa ile duvara yolla' },
 ];

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { Machine, sampleCar, rotateParts, mirrorParts, arrange, cellsOf } from '../js/machine.js';
 import { Simulation, loadPhysics, STEP } from '../js/sim.js';
 import { parseGarage, sameName, mergeGarage, encodeMachine, decodeMachine } from '../js/garage.js';
-import { SAMPLES, LEGO_SAMPLES, BLOCK_SAMPLES } from '../js/samples.js';
+import { SAMPLES, LEGO_SAMPLES, BLOCK_SAMPLES, CRASH_SAMPLES } from '../js/samples.js';
 
 await loadPhysics();
 const full = () => new Machine(sampleCar()).parts;
@@ -69,7 +69,7 @@ test('garage ignores damaged entries and compares names the Turkish way', () => 
 });
 
 test('every sample survives being shared as a code', async () => {
-  for (const { name, parts } of [...SAMPLES, ...LEGO_SAMPLES, ...BLOCK_SAMPLES]) {
+  for (const { name, parts } of [...SAMPLES, ...LEGO_SAMPLES, ...BLOCK_SAMPLES, ...CRASH_SAMPLES]) {
     const code = await encodeMachine(name, parts()), back = await decodeMachine(` ${code.slice(0, 50)}\n${code.slice(50)} `);
     assert.match(code, /^BR1-[\w-]+$/);
     assert.equal(back.name, name); assert.equal(back.lost, 0);

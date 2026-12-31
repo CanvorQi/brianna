@@ -2,7 +2,7 @@
 
 Ashley Games'ten makine yapma ve tasarım oyunu. Parçaları ızgaraya yerleştir, motorları ayarla, çalıştır ve sür. Tarayıcıda çalışır.
 
-Ana menüde üç mod var: **Klasik mod**, **Lego modu** ve **Blok modu**. Mod düğmesi son makineni açar, yanındaki **Boş başla** aynı modu boş alanla açar.
+Ana menüde dört mod var: **Klasik mod**, **Lego modu**, **Blok modu** ve **Kaza modu**. Mod düğmesi son makineni açar, yanındaki **Boş başla** aynı modu boş alanla açar.
 
 ## Kontroller
 
@@ -20,6 +20,16 @@ Ana menüde üç mod var: **Klasik mod**, **Lego modu** ve **Blok modu**. Mod d�
 | Boşluk | Çalıştır, durdur |
 | Z | Çalışırken devrilen makineyi düzelt |
 | WASD, Q / E, R / F, T / G | Yaparken kamera, çalışırken motorlar |
+
+## Kaza modu
+
+Klasik parçalarla araba yap ve çarptır: sert darbede parçalar kopar, tekerler fırlar. Hazır sahneler Menü > Örnek makineler altında: **Kafa kafaya**, **Kamyon ve araba**, **Yandan çarpma**, **Zincirleme** ve **Duvara**. Alanın önünde bir duvar, solunda beton direkler durur.
+
+- Çarpışacak arabaları Seç aracıyla (V, Shift ile birden fazla) seç ve çalıştır. Seçilenler kendi başına gider, seçilmeyeni sen sürersin.
+- **Hız** düğmesi seçili arabaların yola çıkış hızını ayarlar. "motor" seçiliyse motorlarıyla hızlanırlar, yoksa o hızla serbest yuvarlanırlar.
+- Sert bir kazada zaman kendiliğinden yavaşlar ve kamera çarpma noktasına döner. Ağır çekim düğmesi her şeyi yavaşlatır.
+- Sol üstteki **Hasar** puanı kopan her parça ve eklem için, darbe ne kadar sertse o kadar artar.
+- Makinelerim'deki klasik makineler kaza modunda da açılır.
 
 ## Parçalar nasıl bağlanır?
 

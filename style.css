@@ -5,7 +5,7 @@
   --gold: #e3c784; --gold-soft: #f5e4ba; --gold-deep: #a8823a;
   --blush: #f7d3d6; --rose: #eba9b2;
   --card: #faedd1; --ink: #59381f; --brown: #8c6640; --title: #ef7f36;
-  --green: #a3d093; --orange: #eda78d; --blue: #a9c6e2;
+  --green: #a3d093; --orange: #eda78d; --blue: #a9c6e2; --red: #e99a9a;
   --bounce: cubic-bezier(.34, 1.56, .64, 1);
 }
 * { box-sizing: border-box; margin: 0; -webkit-tap-highlight-color: transparent; }
@@ -18,7 +18,7 @@ button { font: inherit; color: inherit; border: 0; cursor: pointer; }
 .btn { padding: .7em 1.4em; border-radius: 999px; background: var(--card); color: var(--ink); -webkit-text-stroke: .35px; box-shadow: 0 3px 0 rgb(89 56 31 / .28); transition: transform .18s var(--bounce), box-shadow .18s, filter .18s; touch-action: manipulation; }
 .btn:hover { transform: translateY(-2px); box-shadow: 0 5px 0 rgb(89 56 31 / .28); filter: brightness(1.04); }
 .btn:active, .btn.held { transform: translateY(3px); box-shadow: 0 0 0 rgb(89 56 31 / .28); }
-.btn.green { background: var(--green); } .btn.orange { background: var(--orange); } .btn.blue { background: var(--blue); }
+.btn.green { background: var(--green); } .btn.orange { background: var(--orange); } .btn.blue { background: var(--blue); } .btn.red { background: var(--red); }
 .btn.small { padding: .5em 1em; font-size: 14px; }
 
 /* ---------- Ashley Games opening ---------- */
@@ -87,7 +87,7 @@ h1 span { display: block; white-space: nowrap; }
 h1 b { font-weight: 300; display: inline-block; animation: pop-in .8s calc(var(--i) * 55ms) var(--bounce) backwards, float 4.4s calc(.9s + var(--i) * .17s) ease-in-out infinite; }
 .menu-buttons { display: grid; grid-template-columns: max-content max-content; gap: 14px; animation: soft-in .7s .65s backwards; }
 .menu-buttons .btn { font-size: 19px; }
-#start, #start-lego, #start-blocks { padding-inline: 2em; }
+#start, #start-lego, #start-blocks, #start-crash { padding-inline: 2em; }
 #menu-help { justify-self: start; }
 @keyframes pop-in { from { opacity: 0; transform: translateY(.5em) scale(.3); } }
 @keyframes float { 50% { transform: translateY(-.055em) rotate(1.2deg); } }
@@ -116,7 +116,7 @@ kbd:first-child { margin-left: 0; }
 
 #context { position: fixed; left: 50%; bottom: max(150px, calc(env(safe-area-inset-bottom) + 108px)); transform: translateX(-50%); display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 7px; width: max-content; max-width: calc(100vw - 20px); padding: 9px 12px; border-radius: 20px; background: rgb(252 243 224 / .96); box-shadow: 0 6px 20px rgb(89 56 31 / .18); }
 .touch #context { bottom: max(108px, calc(env(safe-area-inset-bottom) + 100px)); }
-.running:not([data-mode="blocks"]) #context, .running #open-garage, body:not(.running) #recover, [data-mode="blocks"] #recover, body:not(.running) #slow, body:not([data-mode="blocks"]) #slow { display: none; }
+.running:not([data-mode="blocks"]) #context, .running #open-garage, body:not(.running) #recover, [data-mode="blocks"] #recover, body:not(.running) #slow, body:not([data-mode="blocks"]):not([data-mode="crash"]) #slow, body:not([data-mode="crash"]) #launch, .running #launch { display: none; }
 .running #context { bottom: max(58px, calc(env(safe-area-inset-bottom) + 16px)); }
 .touch.running #context { bottom: max(170px, calc(env(safe-area-inset-bottom) + 170px)); }
 #slow[aria-pressed="true"] { background: var(--blue); }
@@ -181,6 +181,10 @@ input[type="range"] { width: 100%; accent-color: #c65c17; }
 #toast.on { opacity: 1; transform: translate(-50%, 0); }
 #speed { position: fixed; left: max(16px, env(safe-area-inset-left)); top: max(14px, env(safe-area-inset-top)); padding: 8px 18px; border-radius: 99px; background: rgb(250 237 209 / .9); font-variant-numeric: tabular-nums; display: none; }
 .running:not([data-mode="blocks"]) #speed { display: block; }
+#damage { position: fixed; left: max(16px, env(safe-area-inset-left)); top: calc(max(14px, env(safe-area-inset-top)) + 46px); padding: 8px 18px; border-radius: 99px; background: rgb(250 237 209 / .9); font-variant-numeric: tabular-nums; display: none; }
+.running[data-mode="crash"] #damage { display: block; }
+#damage.pop { animation: pop .35s var(--bounce); }
+@keyframes pop { 40% { transform: scale(1.25); background: var(--blue); } }
 
 #stick, #pad { display: none; }
 .touch.running #stick { display: block; position: fixed; left: max(22px, env(safe-area-inset-left)); bottom: max(26px, env(safe-area-inset-bottom)); width: 128px; height: 128px; border-radius: 50%; background: rgb(250 237 209 / .6); border: 2px solid rgb(255 255 255 / .75); touch-action: none; }

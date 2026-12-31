@@ -9,6 +9,7 @@ const mat = (c, s) => prepareMaterial({ c, s, r: 0.6, g: 0.15, h: 0.12 });
 const GRASS = mat([0.68, 0.83, 0.56], [0.46, 0.66, 0.5]), FLOOR = mat([0.98, 0.92, 0.82], [0.8, 0.68, 0.68]), LINE = mat([0.9, 0.78, 0.66], [0.74, 0.58, 0.58]);
 const PINK = mat([0.95, 0.74, 0.76], [0.77, 0.52, 0.6]), TRUNK = mat([0.66, 0.47, 0.34], [0.46, 0.32, 0.3]);
 const LEAVES = [mat([0.56, 0.76, 0.5], [0.36, 0.58, 0.46]), mat([0.96, 0.76, 0.8], [0.78, 0.54, 0.66]), mat([0.72, 0.84, 0.5], [0.5, 0.66, 0.42])];
+const CONCRETE = mat([0.86, 0.84, 0.82], [0.66, 0.64, 0.68]);
 const CRATES = [mat([0.95, 0.68, 0.5], [0.76, 0.46, 0.4]), mat([0.66, 0.79, 0.9], [0.46, 0.57, 0.76]), mat([0.96, 0.84, 0.56], [0.8, 0.62, 0.4])];
 
 const HUMP_SIZE = [4.4, 1.35, 11.7];
@@ -23,9 +24,15 @@ const TREES = Array.from({ length: 84 }, (_, i) => {
 
 // The hump and the crates always stand just outside the pad.
 const edgeOf = (pad) => (pad + 0.5) * CELL;
-export const sceneryFor = (pad) => ({
+// Crash mode adds a wall straight ahead and a row of pillars to the left, to drive into.
+const barriersOf = (pad) => [
+  { pos: [0, 1.25, edgeOf(pad) + 26], half: [7, 1.25, 0.75] },
+  ...[-8, 0, 8].map((z) => ({ pos: [-edgeOf(pad) - 6, 2, z], half: [0.75, 2, 0.75] })),
+];
+export const sceneryFor = (pad, crash = false, barriers = crash ? barriersOf(pad) : []) => ({
   humps: [{ pos: [7.5, 0, edgeOf(pad) + 9.75], size: HUMP_SIZE }],
-  fixed: [...TREES.map((t) => ({ pos: [t.x, 1.5 * t.s, t.z], half: [0.3 * t.s, 1.5 * t.s, 0.3 * t.s] }))],
+  barriers,
+  fixed: [...TREES.map((t) => ({ pos: [t.x, 1.5 * t.s, t.z], half: [0.3 * t.s, 1.5 * t.s, 0.3 * t.s] })), ...barriers],
   loose: [[0, 0], [1, 0], [2, 0], [0.5, 1], [1.5, 1], [1, 2]].map(([x, y], i) => ({
     pos: [-8 + x * 0.95, 0.45 + y * 0.9, edgeOf(pad) + 5.75], half: [0.45, 0.45, 0.45], mass: 1.2, material: CRATES[i % 3],
   })),
@@ -58,11 +65,13 @@ export class Stage {
     this.renderer.upload(b);
     return b;
   }
-  setPad(pad) {
-    if (pad === this.pad) return;
-    this.pad = pad; this.scenery = sceneryFor(pad);
+  setPad(pad, crash = this.crash ?? false) {
+    if (pad === this.pad && crash === this.crash) return;
+    this.pad = pad; this.crash = crash; this.scenery = sceneryFor(pad, crash);
     const { opaque } = this.chunks[0], [hump] = this.scenery.humps, edge = edgeOf(pad);
-    for (const old of [this.groundBatch, opaque[0]]) if (old) this.renderer.discard(old);
+    for (const old of [this.groundBatch, opaque[0], opaque[3]]) if (old) this.renderer.discard(old);
+    if (crash) opaque[3] = this.batch('cube', this.scenery.barriers.map((b) => [trs(b.pos, QID, b.half.map((v) => v * 2)), CONCRETE]));
+    else opaque.length = 3;
     const slab = (x, z, w, d, top, m) => [trs([x, top - 0.5, z], QID, [w, 1, d]), m];
     const ground = [slab(0, 0, 700, 700, 0, GRASS), slab(0, 0, edge * 2 + 0.3, edge * 2 + 0.3, 0.012, FLOOR)];
     for (let i = -pad; i <= pad + 1; i++) {

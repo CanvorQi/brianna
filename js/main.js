@@ -5,7 +5,7 @@ import { Simulation, loadPhysics, BALLS } from './sim.js';
 import { Stage, PAD_SIZES } from './stage.js';
 import { drawPart, drawGhost, drawHighlight, loadLego, legoPicture, GHOST } from './draw.js';
 import { LEGO, KINDS, partLinks, officialLink } from './lego.js';
-import { SAMPLES, LEGO_SAMPLES, BLOCK_SAMPLES } from './samples.js';
+import { SAMPLES, LEGO_SAMPLES, BLOCK_SAMPLES, CRASH_SAMPLES } from './samples.js';
 import { readGarage, writeGarage, parseGarage, sameName, freeName, mergeGarage, encodeMachine, decodeMachine } from './garage.js';
 import { playSplash, bell, sound } from './splash.js';
 import { playImpacts } from './knock.js';
@@ -24,12 +24,14 @@ const partsOf = (id) => Object.keys(PARTS).filter((type) => modeOf({ type }) ===
 // Parts of each mode connect in different ways (plain blocks not at all), so each mode has its own workshop and save.
 const MODES = {
   classic: { save: 'brianna.machine', area: 'brianna.area', samples: SAMPLES, kinds: { all: partsOf('classic') } },
+  // Crash mode builds with the classic parts, but hard knocks tear them apart.
+  crash: { save: 'brianna.crash', area: 'brianna.crash.area', samples: CRASH_SAMPLES, kinds: { all: partsOf('classic') } },
   blocks: { save: 'brianna.blocks', area: 'brianna.blocks.area', samples: BLOCK_SAMPLES, kinds: { all: partsOf('blocks') } },
   lego: { save: 'brianna.lego', area: 'brianna.lego.area', samples: LEGO_SAMPLES, kinds: Object.fromEntries(Object.keys(KINDS).map((k) => [k, Object.keys(LEGO).filter((id) => LEGO[id].kind === k)])) },
 };
 let mode = 'classic', kind = 'all';
 let slide = 0;             // Lego: which hole of the new part, or how deep a pin goes
-const lego = () => mode === 'lego', loose = () => mode === 'blocks', partIds = () => MODES[mode].kinds[kind], firstPart = () => Object.values(MODES[mode].kinds)[0][0];
+const lego = () => mode === 'lego', loose = () => mode === 'blocks', crashing = () => mode === 'crash', partIds = () => MODES[mode].kinds[kind], firstPart = () => Object.values(MODES[mode].kinds)[0][0];
 const keys = new Set(), stick = { x: 0, y: 0 }, pointers = new Map(), pointer = { x: 0, y: 0, inside: false };
 // Key pairs for motors, servos and pistons: [forward, backward].
 const CHANNELS = { keys: ['KeyQ', 'KeyE'], rf: ['KeyR', 'KeyF'], tg: ['KeyT', 'KeyG'] };
@@ -38,7 +40,11 @@ let gesture = null;
 let stamp = null;          // {parts, moving}: an assembly waiting to be put down
 let paint = 0;             // index into COLORS, or null for a part's own colour
 let material = 'wood';     // block mode: what new blocks are made of
-let ballKind = 'normal', slow = false;
+let ballKind = 'normal', slow = false, launch = 0;
+// A knock this many times past breaking slows time for a moment and turns the camera to it.
+const CRASH = { hard: 2.5, time: 1.6, fade: 0.5, rest: 1.5 }; // seconds: slowed, of which easing back, then none
+let crash = null, calmUntil = 0, best = 0;
+const LAUNCH = [0, 30, 60, 90]; // km/h that chosen cars set off at in a crash; 0: they drive by motor
 const SLOW = 0.2, HOLD = { wait: 250, full: 1000 }; // ms a press lasts before a throw gets stronger, and until it is twice as fast
 let adding = false;        // touch: taps add to the selection
 let openName = '';         // name of the saved machine being worked on
@@ -93,7 +99,7 @@ function neededArea() {
   return clamp(Math.ceil(out - 0.01), PAD_SIZES.min, PAD_SIZES.max);
 }
 // Uses the chosen size, or more when an opened machine does not fit on it.
-function fitArea() { stage.setPad(Math.max(chosenArea(), neededArea())); lastProposal = {}; }
+function fitArea() { stage.setPad(Math.max(chosenArea(), neededArea()), crashing()); lastProposal = {}; }
 function refreshArea() {
   const input = $('#area'), needed = neededArea();
   Object.assign(input, { min: PAD_SIZES.min, max: PAD_SIZES.max }); input.value = stage.pad;
@@ -179,8 +185,10 @@ function tick(dt, time) {
   }
   const paused = dialogOpen();
   if (!paused) {
-    if (sim) sim.update(dt * (slow ? SLOW : 1), driveInput());
-    if (sim && loose()) { playImpacts(sim.impacts, camera.pos, slow ? 0.6 : 1); showPower(); }
+    if (sim) sim.update(dt * (slow ? SLOW : crash ? lerp(1, SLOW, clamp(crash.left / CRASH.fade, 0, 1)) : 1), driveInput());
+    if (sim && (loose() || sim.crashes)) playImpacts(sim.impacts, camera.pos, slow || crash ? 0.6 : 1);
+    if (sim && loose()) showPower();
+    if (sim?.crashes) watchCrashes(dt);
     // Loose blocks have nothing to drive, so the player looks around instead.
     if (sim && !loose()) followMachine(dt); else panWithKeys(dt);
   }
@@ -235,11 +243,21 @@ function driveInput() {
   for (const c in CHANNELS) input[c] = clamp(pads[c] + keys.has(CHANNELS[c][0]) - keys.has(CHANNELS[c][1]), -1, 1);
   return input;
 }
+// Slows time after a hard crash and keeps the damage counter up to date.
+function watchCrashes(dt) {
+  const hardest = sim.crashes.splice(0).reduce((m, c) => (!m || c.overload > m.overload ? c : m), null);
+  if (crash && (crash.left -= dt) <= 0) crash = null;
+  if (hardest?.overload > CRASH.hard && !crash && !slow && performance.now() > calmUntil) {
+    crash = { pos: hardest.pos, left: CRASH.time }; calmUntil = performance.now() + (CRASH.time + CRASH.rest) * 1000;
+  }
+  const e = $('#damage'), text = `Hasar: ${sim.damage}`;
+  if (e.textContent !== text) { e.textContent = text; e.classList.remove('pop'); void e.offsetWidth; if (sim.damage) e.classList.add('pop'); }
+}
 function followMachine(dt) {
   if (!sim.main) return;
   const v = sim.velocity(sim.main), speed = Math.hypot(v[0], v[2]);
-  camera.target = lerp3(camera.target, add(sim.main.pos, [0, 0.5, 0]), 1 - Math.exp(-9 * dt));
-  if (speed > 1.5 && !gesture) {
+  camera.target = lerp3(camera.target, add(crash ? lerp3(sim.focus(), crash.pos, 0.7) : sim.focus(), [0, 0.5, 0]), 1 - Math.exp(-9 * dt));
+  if (speed > 1.5 && !gesture && !crash) {
     // Swing in behind the direction of travel, but stay put while backing up.
     const off = deltaAngle(camera.yaw, Math.atan2(v[0], v[2]) / RAD);
     if (Math.abs(off) < 120) camera.yaw += off * (1 - Math.exp(-1.6 * dt));
@@ -348,21 +366,25 @@ function start() {
   if (sim) return;
   cancelStamp();
   if (!machine.parts.length) return toast('Önce birkaç parça yerleştir');
+  const chosen = crashing() ? selection : [];
   select([]);
   buildView = { target: camera.target, yaw: camera.yaw, pitch: camera.pitch, distance: camera.distance };
-  sim = new Simulation(machine, stage.scenery);
+  sim = new Simulation(machine, stage.scenery, { breakable: crashing(), auto: chosen, launch: LAUNCH[launch] / 3.6 });
   camera.distance = Math.max(camera.distance, 9);
   buildPad();
   if (loose()) toast(`${body.classList.contains('touch') ? 'Dokun' : 'Tıkla'}, top fırlat. Basılı tutarsan daha hızlı gider`);
   else if (sim.jammed.length) toast(`${PARTS[sim.jammed[0].type].name} kilitli: hareket ettireceği parça gövdeye de bağlı`);
   else if (sim.idle.length) toast(`${PARTS[sim.idle[0].type].name} boşta: ucuna bir parça tak`);
   else if (sim.looseGears.length) toast('Dişliler birbirini çevirmiyor: ikisinin mili de aynı gövdeye bağlı olmalı');
+  else if (chosen.length) toast(`${sim.machines.filter((m) => m.auto).length} makine kendi gidiyor${sim.watching ? '' : ', sen ötekini sür'}`);
+  else if (crashing() && sim.machines.length > 1) toast('Seç aracıyla arabaları seçip çalıştırırsan kendi başlarına giderler');
   bell(523, 0, 0.05, 0.5); bell(784, 0.09, 0.05, 0.6);
   modeChanged();
 }
 function stop() {
   if (!sim) return;
-  sim.dispose(); sim = null; setSlow(false); $('#power').hidden = true;
+  if (sim.damage) { toast(sim.damage > best ? `Hasar: ${sim.damage}. Yeni rekor!` : `Hasar: ${sim.damage}. Rekor: ${best}`); best = Math.max(best, sim.damage); }
+  sim.dispose(); sim = null; setSlow(false); crash = null; $('#power').hidden = true;
   Object.assign(camera, buildView); lastProposal = {};
   bell(784, 0, 0.04, 0.4); bell(523, 0.09, 0.04, 0.5);
   modeChanged();
@@ -615,7 +637,8 @@ function openGarage() {
 }
 // False when the Lego parts could not be loaded.
 async function openMachine(name, parts) {
-  if (!await enterMode(modeOf(parts[0]))) { $('#garage-note').textContent = 'Lego parçaları yüklenemedi. Bağlantını kontrol edip tekrar dene.'; return false; }
+  // Classic machines open in crash mode too, to be wrecked.
+  if (!await enterMode(crashing() && modeOf(parts[0]) === 'classic' ? 'crash' : modeOf(parts[0]))) { $('#garage-note').textContent = 'Lego parçaları yüklenemedi. Bağlantını kontrol edip tekrar dene.'; return false; }
   garage.close(); replaceMachine(parts); openName = name; toast(`${name || 'Makine'} açıldı`);
   return true;
 }
@@ -703,6 +726,8 @@ $('#empty').onclick = () => { sound(); go('game', 'classic', true); };
 $('#empty-lego').onclick = () => { sound(); go('game', 'lego', true); };
 $('#start-blocks').onclick = () => { sound(); go('game', 'blocks'); };
 $('#empty-blocks').onclick = () => { sound(); go('game', 'blocks', true); };
+$('#start-crash').onclick = () => { sound(); go('game', 'crash'); };
+$('#empty-crash').onclick = () => { sound(); go('game', 'crash', true); };
 $('#menu-help').onclick = () => openPause(true);
 $('#open-pause').onclick = () => openPause(false);
 $('#resume').onclick = () => pause.close();
@@ -719,6 +744,7 @@ $('#clear').onclick = () => { pause.close(); replaceMachine([]); openName = ''; 
 $('#run').onclick = toggleRun;
 $('#recover').onclick = recover;
 $('#slow').onclick = () => setSlow(!slow);
+$('#launch').onclick = () => { launch = (launch + 1) % LAUNCH.length; $('#launch').textContent = `Hız: ${LAUNCH[launch] ? `${LAUNCH[launch]} km/sa` : 'motor'}`; };
 // Mouse users keep Space for running the machine, not for re-pressing the last button.
 addEventListener('click', (e) => { if (e.detail) e.target.closest?.('button')?.blur(); });
 

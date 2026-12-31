@@ -44,6 +44,8 @@
     <button id="empty-lego" class="btn cream" aria-label="Lego modunu boş alanla aç">Boş başla</button>
     <button id="start-blocks" class="btn blue">Blok modu</button>
     <button id="empty-blocks" class="btn cream" aria-label="Blok modunu boş alanla aç">Boş başla</button>
+    <button id="start-crash" class="btn red">Kaza modu</button>
+    <button id="empty-crash" class="btn cream" aria-label="Kaza modunu boş alanla aç">Boş başla</button>
     <button id="menu-help" class="btn cream">Kontroller</button>
   </div>
   <p id="menu-note" role="status"></p>
@@ -52,12 +54,14 @@
 <div id="hud">
   <div id="toast" role="status"></div>
   <div id="speed"></div>
+  <div id="damage"></div>
   <div id="power" aria-hidden="true" hidden><i></i></div>
   <div class="corner">
     <button id="open-pause" class="btn">Menü</button>
     <button id="open-garage" class="btn">Makinelerim</button>
     <button id="recover" class="btn">Düzelt</button>
     <button id="slow" class="btn" aria-pressed="false">Ağır çekim</button>
+    <button id="launch" class="btn" title="Seçili arabalar bu hızla yola çıkar">Hız: motor</button>
     <button id="run" class="btn green">Çalıştır</button>
   </div>
   <div id="context" role="toolbar" aria-label="Araç seçenekleri" hidden></div>
